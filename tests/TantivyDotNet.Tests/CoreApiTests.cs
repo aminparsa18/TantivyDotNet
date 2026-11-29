@@ -220,7 +220,7 @@ public class CoreApiTests
     {
         using var index = Books.InRam();
         var first = index.CreateWriter();
-        var ex = Assert.Throws<TantivyException>(() => index.CreateWriter());
+        var ex = Assert.Throws<IndexLockedException>(() => index.CreateWriter());
         Assert.Equal(TantivyErrorCode.LockBusy, ex.Code);
         first.Dispose();
         using var second = index.CreateWriter();

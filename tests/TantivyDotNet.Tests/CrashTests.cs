@@ -140,7 +140,7 @@ public class CrashTests(CrashTests.SegmentedIndex segmented) : IClassFixture<Cra
         using (var helper = new ChildProcess("hold-writer", dir.Path))
         {
             Assert.Equal("ready", helper.ReadLine());
-            var busy = Assert.Throws<TantivyException>(() => index.CreateWriter().Dispose());
+            var busy = Assert.Throws<IndexLockedException>(() => index.CreateWriter().Dispose());
             Assert.Equal(TantivyErrorCode.LockBusy, busy.Code);
             helper.Kill();
         }

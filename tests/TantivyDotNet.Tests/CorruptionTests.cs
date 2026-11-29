@@ -134,7 +134,7 @@ public class CorruptionTests(CorruptionTests.Template template) : IClassFixture<
                 // Every step either works or reports the damage.
                 foreach (string line in lines.Where(l => !l.StartsWith("integrity ", StringComparison.Ordinal)))
                 {
-                    if (!line.EndsWith(" ok", StringComparison.Ordinal) && !line.Contains(" TantivyException Corrupted: the index is damaged", StringComparison.Ordinal))
+                    if (!line.EndsWith(" ok", StringComparison.Ordinal) && !line.Contains(" IndexCorruptedException Corrupted: the index is damaged", StringComparison.Ordinal))
                         failures.Add($"{name}: {line}");
                 }
                 // Damage Tantivy doesn't notice when opening (bytes flipped in the middle, a
@@ -167,7 +167,7 @@ public class CorruptionTests(CorruptionTests.Template template) : IClassFixture<
     {
         using var dir = CopyOfTemplate();
         Apply(Path.Combine(dir.Path, "meta.json"), damage);
-        var e = Assert.Throws<TantivyException>(() => SearchIndex.Open(dir.Path));
+        var e = Assert.Throws<IndexCorruptedException>(() => SearchIndex.Open(dir.Path));
         Assert.Equal(TantivyErrorCode.Corrupted, e.Code);
         Assert.Contains("meta.json", e.Message);
     }
@@ -187,7 +187,7 @@ public class CorruptionTests(CorruptionTests.Template template) : IClassFixture<
         using var dir = CopyOfTemplate();
         string managed = Path.Combine(dir.Path, ".managed.json");
         Apply(managed, Damage.Truncate);
-        var e = Assert.Throws<TantivyException>(() => SearchIndex.Open(dir.Path));
+        var e = Assert.Throws<IndexCorruptedException>(() => SearchIndex.Open(dir.Path));
         Assert.Equal(TantivyErrorCode.Corrupted, e.Code);
         Assert.Contains("delete .managed.json", e.Message);
 

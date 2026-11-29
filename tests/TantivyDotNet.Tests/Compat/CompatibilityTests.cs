@@ -124,7 +124,7 @@ public class CompatibilityTests
             File.WriteAllBytes(file, System.Text.Encoding.Latin1.GetBytes(patched));
         }
 
-        var e = Assert.Throws<TantivyException>(() =>
+        var e = Assert.Throws<IncompatibleIndexException>(() =>
         {
             using var index = SearchIndex.Open(dir.Path);
             using var searcher = index.CreateSearcher();
