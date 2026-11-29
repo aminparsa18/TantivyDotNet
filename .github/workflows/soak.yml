@@ -23,8 +23,9 @@ jobs:
   soak:
     name: soak (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # The run itself, plus building and checking afterwards.
-    timeout-minutes: ${{ fromJSON(inputs.minutes || '180') + 45 }}
+    # GitHub's maximum. The test stops itself after TDN_SOAK_MINUTES and fails if a worker hangs;
+    # expressions can't do arithmetic, so this can't be derived from the input.
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
