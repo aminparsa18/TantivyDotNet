@@ -7,6 +7,7 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 ### Added
 
 - Cancellation: `Searcher.Search(Query, SearchOptions, CancellationToken)`, `Searcher.Search(string, SearchOptions, CancellationToken)`, `Searcher.Count(Query, CancellationToken)` and `IndexWriter.ForceMerge(int, CancellationToken)`. A canceled token makes the call throw `OperationCanceledException`. The native code checks it before each segment and each loaded hit of a search, and before each merge of a forced merge; work already started at that point finishes first. `Commit()` has no cancelable overload, because stopping a commit halfway isn't safe. The thread-safety guide has a new section on cancellation.
+- Batches and streams of documents: `IndexWriter.AddDocuments` takes an `IEnumerable<string>`, an `IEnumerable<T>` with a `JsonTypeInfo<T>`, or an `IEnumerable<object>`. `AddDocumentsAsync` takes the same as an `IAsyncEnumerable` with a `CancellationToken`. `AddDocumentsFromNdjson` and `AddDocumentsFromNdjsonAsync` read NDJSON (JSON Lines) from a `Stream`. Each returns the number of documents added, and reuses one buffer for the whole batch instead of allocating an array per document. They fail as `AddDocument` does: an invalid document stops the batch, keeps the documents before it, and names its position (or line, for NDJSON) in the message; a full disk rolls the writer back to the last commit.
 
 ## [1.0.0-rc.3] - 2026-11-29
 

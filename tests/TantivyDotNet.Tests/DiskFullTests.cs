@@ -80,6 +80,44 @@ public class DiskFullTests
         }
     }
 
+    /// <summary>A batch fails as a single add does: DiskFull, rolled back to the last commit.</summary>
+    [Fact]
+    public void A_batch_that_runs_out_of_space_rolls_back_to_the_last_commit()
+    {
+        using var volume = new SmallVolume(VolumeMegabytes);
+        using var index = SearchIndex.Create(Path.Combine(volume.Path, "index"), Books.Schema());
+        using var writer = index.CreateWriter(new IndexWriterOptions { HeapBytes = 15_000_000, ThreadCount = 1, MergePolicy = MergePolicy.None });
+        var random = new Random(3);
+        long committed = 0;
+        int n = 0;
+        TantivyException? full = null;
+        while (full is null)
+        {
+            var ndjson = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+                string.Concat(Enumerable.Range(0, 1000).Select(_ => Doc(random, n++) + "\n"))));
+            try
+            {
+                Assert.Equal(1000, writer.AddDocumentsFromNdjson(ndjson));
+                writer.Commit();
+                committed = n;
+            }
+            catch (TantivyException e)
+            {
+                full = e;
+            }
+            Assert.True(n < 1_000_000, "the volume never filled up");
+        }
+
+        Assert.Equal(TantivyErrorCode.DiskFull, full.Code);
+        Assert.Contains("rolled back", full.Message);
+        // Not blamed on a document: the message is the native one.
+        Assert.DoesNotContain("wasn't added", full.Message);
+        using var searcher = index.CreateSearcher();
+        Assert.True(committed > 0);
+        Assert.Equal(committed, searcher.DocumentCount);
+        Assert.True(index.VerifyIntegrity().IsIntact);
+    }
+
     [Fact]
     public void An_index_reopened_after_the_disk_filled_up_is_at_its_last_commit()
     {

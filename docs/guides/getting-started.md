@@ -62,6 +62,19 @@ writer.UpdateDocument(Query.Term("id", "b3"), new Book("b3", "Cannery Row", 1945
 writer.DeleteTerm("id", "b1");
 ```
 
+To add many documents, pass them all at once. `AddDocuments` takes a sequence of JSON strings or objects, `AddDocumentsAsync` an `IAsyncEnumerable`, for example rows read from a database, and `AddDocumentsFromNdjson` a stream with one JSON document per line:
+
+```csharp
+writer.AddDocuments(books, BookJsonContext.Default.Book);
+await writer.AddDocumentsAsync(ReadBooksAsync(), BookJsonContext.Default.Book, cancellationToken);
+
+using (var file = File.OpenRead("books.ndjson"))
+    await writer.AddDocumentsFromNdjsonAsync(file, cancellationToken);
+writer.Commit();
+```
+
+They add each document as `AddDocument` does, and nothing is committed until `Commit()`. An invalid document stops the batch with a `TantivyException` that gives its position (or line number), and the documents before it stay added. Call `Rollback()` to discard them too.
+
 Field names are case-sensitive. A property that isn't a schema field throws [`TantivyException`](xref:TantivyDotNet.TantivyException), so a typo can't be silently ignored. To drop unknown properties instead, create the writer with `new IndexWriterOptions { IgnoreUnknownFields = true }`.
 
 Search hits contain only fields marked `stored`. Read them with the typed getters on [`Document`](xref:TantivyDotNet.Document) (`GetString`, `GetU64`, `GetDate`, ...) or as JSON with `ToJson()`.
