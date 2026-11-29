@@ -38,9 +38,11 @@ switch (args.FirstOrDefault())
         {
             var bench = new QueryBenchmarks { Kind = kind };
             bench.Setup();
-            var (onlyLucene, onlyTantivy) = bench.DiffMatches();
+            var (onlyLucene, onlyTantivy, onlyLean, tantivyNotLean) = bench.DiffMatches();
             bench.Cleanup();
-            Console.WriteLine($"{kind}: only Lucene {onlyLucene.Count} [{string.Join(", ", onlyLucene.Take(10))}], only Tantivy {onlyTantivy.Count} [{string.Join(", ", onlyTantivy.Take(10))}]");
+            static string Ids(List<string> ids) => $"{ids.Count} [{string.Join(", ", ids.Take(10))}]";
+            Console.WriteLine($"{kind}: only Lucene {Ids(onlyLucene)}, only Tantivy {Ids(onlyTantivy)}");
+            Console.WriteLine($"{kind}: only LeanCorpus {Ids(onlyLean)}, Tantivy but not LeanCorpus {Ids(tantivyNotLean)}");
         }
         return 0;
 
@@ -65,7 +67,7 @@ namespace TantivyDotNet.Benchmarks
         /// <summary>Sizes of the shared indexes (built if missing) and of the corpus text they hold.</summary>
         public static SizeReport Measure()
         {
-            var (tantivy, lucene) = SharedIndexes.Ensure();
+            var (tantivy, lucene, lean) = SharedIndexes.Ensure();
             var articles = Corpus.Load();
             var rawBytes = articles.Sum(a => (long)Encoding.UTF8.GetByteCount(a.Id) + Encoding.UTF8.GetByteCount(a.Title) + Encoding.UTF8.GetByteCount(a.Body));
 
@@ -79,6 +81,8 @@ namespace TantivyDotNet.Benchmarks
             [
                 new("Lucene.NET", Corpus.DirectorySize(lucene), luceneSegments),
                 new("TantivyDotNet", Corpus.DirectorySize(tantivy), tantivySegments),
+                // LeanCorpus names segment files <segment>.<ext> with a .seg descriptor per segment.
+                new("LeanCorpus", Corpus.DirectorySize(lean), Directory.EnumerateFiles(lean, "*.seg").Count()),
             ]);
         }
 

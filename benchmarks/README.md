@@ -1,6 +1,8 @@
 # Benchmarks
 
-TantivyDotNet compared with Lucene.NET 4.8 on the same corpus. The results and what they measure are in the [main README](../README.md#performance).
+TantivyDotNet compared with Lucene.NET 4.8 and [LeanCorpus](https://github.com/jordansrowles/LeanCorpus) 4.0 on the same corpus. The results and what they measure are in the [main README](../README.md#performance).
+
+LeanCorpus uses the same 256 MB indexing buffer, its `StandardAnalyser` with stop words off (on by default), and otherwise its defaults: durable commits, no query result cache, no Block-Max WAND. With 4 threads it indexes through `AddDocumentsConcurrent` with `IndexingConcurrency = 4`, fed from one thread. It isn't in the published chart or `results.json` yet; `export` reports only Lucene.NET and TantivyDotNet.
 
 ## Corpus
 
@@ -23,8 +25,8 @@ dotnet run -c Release --project benchmarks/TantivyDotNet.Benchmarks -- compare  
 ```
 
 - `IndexingBenchmarks` builds a fresh on-disk index per iteration under `artifacts/bench/`, with 1 and 4 threads.
-- `QueryBenchmarks` and `size` share one index per engine, built once under `artifacts/bench/shared` and rebuilt when the corpus file changes. Each query benchmark first checks that both engines return the same number of matches and prints a warning if they don't. Small differences come from the tokenizers (see the main README).
-- `compare` lists the articles only one engine matches, for each query.
+- `QueryBenchmarks` and `size` share one index per engine, built once under `artifacts/bench/shared` and rebuilt when the corpus file changes. Each query benchmark first checks that all engines return the same number of matches and prints a warning if they don't. Small differences come from the tokenizers (see the main README).
+- `compare` lists, for each query, the articles that Lucene.NET or LeanCorpus match differently from TantivyDotNet.
 
 ## Where the time goes (native harnesses)
 

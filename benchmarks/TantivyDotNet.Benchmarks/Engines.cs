@@ -7,15 +7,23 @@ using Lucene.Net.Util;
 using LuceneDocument = Lucene.Net.Documents.Document;
 using LuceneDirectory = Lucene.Net.Store.Directory;
 using LuceneIndexWriter = Lucene.Net.Index.IndexWriter;
+using Rowles.LeanCorpus.Document;
+using LeanInt64Field = Rowles.LeanCorpus.Document.Fields.Int64Field;
+using LeanMMapDirectory = Rowles.LeanCorpus.Store.MMapDirectory;
+using LeanIndexWriter = Rowles.LeanCorpus.Index.Indexer.IndexWriter;
+using LeanIndexWriterConfig = Rowles.LeanCorpus.Index.Indexer.IndexWriterConfig;
+using LeanStringField = Rowles.LeanCorpus.Document.Fields.StringField;
+using LeanTextField = Rowles.LeanCorpus.Document.Fields.TextField;
 
 namespace TantivyDotNet.Benchmarks;
 
 /// <summary>
-/// Builds the same index with both engines. Both use: id (exact, stored), title and body (tokenized,
-/// stored), links (a column for sorting: a Tantivy fast field / a Lucene NumericDocValues field).
-/// Analysis is as close as the two allow without custom code: Tantivy's default tokenizer (split on
-/// non-alphanumerics, lowercase, drop tokens over 40 bytes) and Lucene's StandardAnalyzer with no stop
-/// words (Unicode word breaks, lowercase). Neither stems.
+/// Builds the same index with each engine. All use: id (exact, stored), title and body (tokenized,
+/// stored), links (a column for sorting: a Tantivy fast field / a Lucene NumericDocValues field / a
+/// LeanCorpus Int64Field with doc values). Analysis is as close as they allow without custom code:
+/// Tantivy's default tokenizer (split on non-alphanumerics, lowercase, drop tokens over 40 bytes),
+/// Lucene's StandardAnalyzer with no stop words (Unicode word breaks, lowercase) and LeanCorpus's
+/// StandardAnalyser with no stop words. None stems.
 /// </summary>
 public static class Engines
 {
@@ -92,6 +100,64 @@ public static class Engines
     }
 
     public static LuceneDirectory OpenLucene(string dir) => FSDirectory.Open(dir);
+
+    /// <summary>
+    /// LeanCorpus settings matched to the other two: the same RAM buffer, its StandardAnalyser with stop
+    /// words turned off (it removes 33 English ones by default), and <paramref name="threads"/> indexing
+    /// workers. Everything else is the default, including durable (fsynced) commits, as in both others.
+    /// </summary>
+    public static LeanIndexWriterConfig LeanCorpusConfig(int threads) => new()
+    {
+        RamBufferSizeMB = IndexingBufferMB,
+        IndexingConcurrency = threads,
+        StopWords = [],
+    };
+
+    /// <summary>
+    /// Indexes with LeanCorpus. Its writer isn't documented as thread-safe for concurrent
+    /// <c>AddDocument</c> calls, so several threads use its own concurrent path,
+    /// <c>AddDocumentsConcurrent</c>, fed in batches from one thread (as Tantivy is fed).
+    /// </summary>
+    public static void BuildLeanCorpus(string dir, List<Article> articles, int threads)
+    {
+        using var directory = new LeanMMapDirectory(dir);
+        using var writer = new LeanIndexWriter(directory, LeanCorpusConfig(threads));
+        if (threads == 1)
+        {
+            foreach (var a in articles)
+                writer.AddDocument(ToLeanDocument(a));
+        }
+        else
+        {
+            // Fields are immutable, so each article gets a new document; batching bounds how many are alive.
+            const int batch = 4096;
+            var docs = new List<LeanDocument>(batch);
+            foreach (var a in articles)
+            {
+                docs.Add(ToLeanDocument(a));
+                if (docs.Count == batch)
+                {
+                    writer.AddDocumentsConcurrent(docs);
+                    docs = new List<LeanDocument>(batch);
+                }
+            }
+            if (docs.Count > 0) writer.AddDocumentsConcurrent(docs);
+        }
+        writer.Commit();
+    }
+
+    private static LeanDocument ToLeanDocument(Article a)
+    {
+        var doc = new LeanDocument();
+        doc.Add(new LeanStringField("id", a.Id, stored: true));
+        doc.Add(new LeanTextField("title", a.Title, stored: true));
+        doc.Add(new LeanTextField("body", a.Body, stored: true));
+        // Sort column only, like Lucene's NumericDocValuesField and Tantivy's non-indexed fast field.
+        doc.Add(new LeanInt64Field("links", (long)a.Links, stored: false));
+        return doc;
+    }
+
+    public static LeanMMapDirectory OpenLeanCorpus(string dir) => new(dir);
 
     /// <summary>Returns a fresh, empty directory under artifacts/bench.</summary>
     public static string NewDir(string name)

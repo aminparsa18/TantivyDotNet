@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- TantivyDotNet vs Lucene.NET 4.8 on the same Wikipedia corpus. See README.md for how to run it. -->
+  <!-- TantivyDotNet vs Lucene.NET 4.8 and LeanCorpus on the same Wikipedia corpus. See README.md for how to run it. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -15,6 +15,7 @@
     <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
     <PackageReference Include="Lucene.Net" Version="4.8.0-beta00018" />
     <PackageReference Include="Lucene.Net.Analysis.Common" Version="4.8.0-beta00018" />
+    <PackageReference Include="LeanCorpus" Version="4.0.1" />
   </ItemGroup>
 
   <ItemGroup>

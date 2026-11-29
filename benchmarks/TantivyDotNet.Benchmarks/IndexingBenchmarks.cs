@@ -5,8 +5,9 @@ namespace TantivyDotNet.Benchmarks;
 
 /// <summary>
 /// Time to index the whole corpus into a new on-disk index, commit, and close the writer (which waits
-/// for background merges in both engines). The articles are already in memory as objects; turning them
-/// into each engine's documents (JSON for TantivyDotNet, Field objects for Lucene) is part of the time.
+/// for background merges in Tantivy and Lucene). The articles are already in memory as objects; turning
+/// them into each engine's documents (JSON for TantivyDotNet, Field objects for Lucene and LeanCorpus)
+/// is part of the time.
 /// </summary>
 [SimpleJob(RunStrategy.Monitoring, launchCount: 1, warmupCount: 1, iterationCount: 5)]
 public class IndexingBenchmarks
@@ -14,7 +15,7 @@ public class IndexingBenchmarks
     private List<Article> _articles = null!;
     private string _dir = null!;
 
-    /// <summary>Indexing threads: Tantivy's writer threads, or Lucene's calling threads.</summary>
+    /// <summary>Indexing threads: Tantivy's writer threads, Lucene's calling threads, or LeanCorpus's indexing workers.</summary>
     [Params(1, 4)]
     public int Threads { get; set; }
 
@@ -32,4 +33,7 @@ public class IndexingBenchmarks
 
     [Benchmark(Description = "TantivyDotNet")]
     public void Tantivy() => Engines.BuildTantivy(_dir, _articles, Threads);
+
+    [Benchmark(Description = "LeanCorpus")]
+    public void LeanCorpus() => Engines.BuildLeanCorpus(_dir, _articles, Threads);
 }
