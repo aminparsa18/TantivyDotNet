@@ -132,6 +132,15 @@ TantivyDotNet.GarbageCollectionResult.<Clone>$() -> TantivyDotNet.GarbageCollect
 TantivyDotNet.GarbageCollectionResult.DeletedFiles.get -> System.Collections.Generic.IReadOnlyList<string!>!
 TantivyDotNet.GarbageCollectionResult.Equals(TantivyDotNet.GarbageCollectionResult? other) -> bool
 TantivyDotNet.GarbageCollectionResult.FailedFiles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+TantivyDotNet.IndexFileProblem
+TantivyDotNet.IndexFileProblem.<Clone>$() -> TantivyDotNet.IndexFileProblem!
+TantivyDotNet.IndexFileProblem.Equals(TantivyDotNet.IndexFileProblem? other) -> bool
+TantivyDotNet.IndexFileProblem.FileName.get -> string!
+TantivyDotNet.IndexFileProblem.Kind.get -> TantivyDotNet.IndexFileProblemKind
+TantivyDotNet.IndexFileProblem.Message.get -> string!
+TantivyDotNet.IndexFileProblemKind
+TantivyDotNet.IndexFileProblemKind.Damaged = 2 -> TantivyDotNet.IndexFileProblemKind
+TantivyDotNet.IndexFileProblemKind.Missing = 1 -> TantivyDotNet.IndexFileProblemKind
 TantivyDotNet.IndexSettings
 TantivyDotNet.IndexSettings.DocStoreBlockSize.get -> int
 TantivyDotNet.IndexSettings.DocStoreBlockSize.init -> void
@@ -176,6 +185,9 @@ TantivyDotNet.IndexWriterOptions.MergePolicy.get -> TantivyDotNet.MergePolicy!
 TantivyDotNet.IndexWriterOptions.MergePolicy.init -> void
 TantivyDotNet.IndexWriterOptions.ThreadCount.get -> int?
 TantivyDotNet.IndexWriterOptions.ThreadCount.init -> void
+TantivyDotNet.IntegrityReport
+TantivyDotNet.IntegrityReport.IsIntact.get -> bool
+TantivyDotNet.IntegrityReport.Problems.get -> System.Collections.Generic.IReadOnlyList<TantivyDotNet.IndexFileProblem!>!
 TantivyDotNet.LogMergePolicy
 TantivyDotNet.LogMergePolicy.DeletedDocsRatio.get -> double
 TantivyDotNet.LogMergePolicy.DeletedDocsRatio.init -> void
@@ -282,6 +294,7 @@ TantivyDotNet.SearchIndex.Dispose() -> void
 TantivyDotNet.SearchIndex.GetStats() -> TantivyDotNet.IndexStats!
 TantivyDotNet.SearchIndex.Schema.get -> TantivyDotNet.Schema!
 TantivyDotNet.SearchIndex.Settings.get -> TantivyDotNet.IndexSettings!
+TantivyDotNet.SearchIndex.VerifyIntegrity() -> TantivyDotNet.IntegrityReport!
 TantivyDotNet.SearchOptions
 TantivyDotNet.SearchOptions.Aggregations.get -> string?
 TantivyDotNet.SearchOptions.Aggregations.init -> void
@@ -356,6 +369,8 @@ TantivyDotNet.SortBy
 TantivyDotNet.SortBy.Descending.get -> bool
 TantivyDotNet.SortBy.FieldName.get -> string?
 TantivyDotNet.TantivyErrorCode
+TantivyDotNet.TantivyErrorCode.Corrupted = 9 -> TantivyDotNet.TantivyErrorCode
+TantivyDotNet.TantivyErrorCode.DiskFull = 10 -> TantivyDotNet.TantivyErrorCode
 TantivyDotNet.TantivyErrorCode.Error = 1 -> TantivyDotNet.TantivyErrorCode
 TantivyDotNet.TantivyErrorCode.IncompatibleIndex = 8 -> TantivyDotNet.TantivyErrorCode
 TantivyDotNet.TantivyErrorCode.IndexAlreadyExists = 4 -> TantivyDotNet.TantivyErrorCode
@@ -395,8 +410,12 @@ override TantivyDotNet.FuzzyOptions.ToString() -> string!
 override TantivyDotNet.GarbageCollectionResult.Equals(object? obj) -> bool
 override TantivyDotNet.GarbageCollectionResult.GetHashCode() -> int
 override TantivyDotNet.GarbageCollectionResult.ToString() -> string!
+override TantivyDotNet.IndexFileProblem.Equals(object? obj) -> bool
+override TantivyDotNet.IndexFileProblem.GetHashCode() -> int
+override TantivyDotNet.IndexFileProblem.ToString() -> string!
 override TantivyDotNet.IndexSettings.ToString() -> string!
 override TantivyDotNet.IndexStats.ToString() -> string!
+override TantivyDotNet.IntegrityReport.ToString() -> string!
 override TantivyDotNet.LogMergePolicy.ToString() -> string!
 override TantivyDotNet.Query.ToString() -> string!
 override TantivyDotNet.SegmentStats.Equals(object? obj) -> bool
@@ -419,6 +438,8 @@ static TantivyDotNet.FuzzyOptions.operator !=(TantivyDotNet.FuzzyOptions? left, 
 static TantivyDotNet.FuzzyOptions.operator ==(TantivyDotNet.FuzzyOptions? left, TantivyDotNet.FuzzyOptions? right) -> bool
 static TantivyDotNet.GarbageCollectionResult.operator !=(TantivyDotNet.GarbageCollectionResult? left, TantivyDotNet.GarbageCollectionResult? right) -> bool
 static TantivyDotNet.GarbageCollectionResult.operator ==(TantivyDotNet.GarbageCollectionResult? left, TantivyDotNet.GarbageCollectionResult? right) -> bool
+static TantivyDotNet.IndexFileProblem.operator !=(TantivyDotNet.IndexFileProblem? left, TantivyDotNet.IndexFileProblem? right) -> bool
+static TantivyDotNet.IndexFileProblem.operator ==(TantivyDotNet.IndexFileProblem? left, TantivyDotNet.IndexFileProblem? right) -> bool
 static TantivyDotNet.IndexSettings.Default.get -> TantivyDotNet.IndexSettings!
 static TantivyDotNet.MergePolicy.Default.get -> TantivyDotNet.MergePolicy!
 static TantivyDotNet.MergePolicy.None.get -> TantivyDotNet.MergePolicy!
