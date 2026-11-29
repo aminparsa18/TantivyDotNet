@@ -98,6 +98,24 @@ try
     var parser = new QueryParserOptions { DefaultOperator = QueryOperator.And, Lenient = true, FuzzyFields = new Dictionary<string, FuzzyOptions> { ["title"] = new(1) } };
     Check(searcher.Count(Query.Parse("canery row (", parser)) == 1, "query parser options");
 
+    // Cancellation: the token's callback writes the native flag through a pointer.
+    using (var cts = new CancellationTokenSource())
+    {
+        var all = new SearchOptions { Limit = 10, Fields = ["id"] };
+        Check(searcher.Search(Query.All, all, cts.Token).Count == 3 && searcher.Count(Query.All, cts.Token) == 3
+              && searcher.Search("rabbits", all, cts.Token).Count == 1, "search and count with a live token");
+        cts.Cancel();
+        try
+        {
+            searcher.Search(Query.All, all, cts.Token);
+            Check(false, "canceled search throws");
+        }
+        catch (OperationCanceledException e)
+        {
+            Check(e.CancellationToken == cts.Token, "canceled search throws OperationCanceledException");
+        }
+    }
+
     try
     {
         searcher.Search("title:(unclosed", limit: 1);
@@ -122,7 +140,17 @@ try
                 w.Commit();
             }
             Check(lifecycle.GetStats().SegmentCount == 3, "one segment per commit without merges");
-            w.ForceMerge();
+            try
+            {
+                w.ForceMerge(1, new CancellationToken(canceled: true));
+                Check(false, "canceled force merge throws");
+            }
+            catch (OperationCanceledException)
+            {
+                Check(lifecycle.GetStats().SegmentCount == 3, "canceled force merge throws and merges nothing");
+            }
+            using var mergeCts = new CancellationTokenSource();
+            w.ForceMerge(1, mergeCts.Token);
             w.GarbageCollectFiles();
         }
         var stats = lifecycle.GetStats();
