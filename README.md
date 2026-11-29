@@ -173,7 +173,7 @@ using var manager = index.CreateSearcherManager(new SearcherManagerOptions
     Warmer = s => s.Search("common query", limit: 1), // runs on each new searcher before requests see it
 });
 using (var lease = manager.Acquire())                 // per request
-    lease.Searcher.Search(query);
+    lease.Searcher.Search(query, options, http.RequestAborted);   // the token stops the search if the request goes away
 manager.Refresh();                                    // or reload explicitly, e.g. right after your own Commit()
 ```
 
@@ -182,6 +182,7 @@ With `RefreshOnCommit`, a commit shows up shortly after `Commit()` returns (Tant
 ### Behavior to know about
 
 - A commit is atomic: if the process dies (even during `Commit()`), reopening the index gives the last completed commit, and uncommitted documents are lost. The writer lock is an OS file lock, so it's released when the process dies and the next process can open a writer right away. Files of an interrupted commit or merge are deleted by a later commit or `GarbageCollectFiles()`. The tests check this by killing a child process in the middle of commits.
+- `Search`, `Count` and `ForceMerge` have overloads that take a `CancellationToken` and throw `OperationCanceledException` when it's canceled. They run synchronously; the native code checks the token between segments and hits of a search, and between merges, so work already started finishes first. `Commit()` can't be canceled.
 - `IndexWriter.Dispose()` waits for background merges. A writer that's never disposed is cleaned up by its finalizer, which doesn't wait: it abandons running merges and releases the lock.
 - `SearchIndex` and `Searcher` are thread-safe, so share one searcher across threads. `IndexWriter` is not thread-safe; use it from one thread at a time (it already indexes on several threads internally). Only one writer can be open per index at a time.
 - A searcher is a snapshot: it doesn't see commits made after it was created. Create a new one to see them (creating one is cheap), or use a `SearcherManager`. An old snapshot keeps searching after a merge replaced its segments, but `GetStats()` on it can then fail, because sizes are read by reopening the deleted files.

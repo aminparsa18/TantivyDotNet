@@ -5,6 +5,10 @@
     <OutputType>Exe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- xUnit1051 asks for TestContext.Current.CancellationToken wherever an overload takes a token.
+         Search, Count and ForceMerge have such overloads, and the tests mostly mean to call the ones
+         without (CancellationTests covers the token). -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

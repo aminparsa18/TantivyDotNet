@@ -72,6 +72,20 @@ public sealed unsafe class Searcher : IDisposable
     /// <exception cref="TantivyException">An option doesn't fit the schema; see <see cref="Search(Query, SearchOptions)"/>.</exception>
     public SearchResults Search(string query, SearchOptions options) => Search(Query.Parse(query), options);
 
+    /// <summary>
+    /// Parses <paramref name="query"/> and runs it with <paramref name="options"/>, as
+    /// <see cref="Search(string, SearchOptions)"/> does, and stops early if
+    /// <paramref name="cancellationToken"/> is canceled; see <see cref="Search(Query, SearchOptions, CancellationToken)"/>.
+    /// </summary>
+    /// <param name="query">The query text; see <see cref="Search(string, int, int, IEnumerable{string}?)"/>.</param>
+    /// <param name="options">Paging, ordering, snippets and facets.</param>
+    /// <param name="cancellationToken">Stops the search when canceled.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="QueryParseException">The query is malformed or references an unknown field.</exception>
+    /// <exception cref="TantivyException">An option doesn't fit the schema; see <see cref="Search(Query, SearchOptions)"/>.</exception>
+    public SearchResults Search(string query, SearchOptions options, CancellationToken cancellationToken) =>
+        Search(Query.Parse(query), options, cancellationToken);
+
     /// <summary>Runs a query built in code and returns the best-scoring documents.</summary>
     /// <param name="query">The query; see <see cref="Query"/>.</param>
     /// <param name="limit">Maximum number of hits to return. 0 returns no hits but still computes <see cref="SearchResults.TotalCount"/>.</param>
@@ -92,7 +106,29 @@ public sealed unsafe class Searcher : IDisposable
     /// field; a facet request names a non-facet field or the same field twice; or a
     /// <see cref="ParsedQuery"/> inside the query is malformed (<see cref="QueryParseException"/>).
     /// </exception>
-    public SearchResults Search(Query query, SearchOptions options)
+    public SearchResults Search(Query query, SearchOptions options) => Search(query, options, CancellationToken.None);
+
+    /// <summary>
+    /// Runs a query built in code with paging, ordering, snippets and facets, and stops early if
+    /// <paramref name="cancellationToken"/> is canceled.
+    /// </summary>
+    /// <remarks>
+    /// The search runs synchronously on the calling thread; canceling the token from another thread
+    /// makes it stop. The native code checks the token before searching each segment of the index
+    /// and before loading each hit's stored fields, so a search stops at the next of these points: a
+    /// segment that is being searched is searched to its end. An index merged into one segment (see
+    /// <see cref="IndexWriter.ForceMerge(int)"/>) can therefore stop only after the matching, while
+    /// the hits' documents are loaded.
+    /// </remarks>
+    /// <param name="query">The query; see <see cref="Query"/>.</param>
+    /// <param name="options">Paging, ordering, snippets and facets.</param>
+    /// <param name="cancellationToken">Stops the search when canceled.</param>
+    /// <exception cref="OperationCanceledException">
+    /// <paramref name="cancellationToken"/> was canceled before or during the search. No partial
+    /// results are returned.
+    /// </exception>
+    /// <exception cref="TantivyException">See <see cref="Search(Query, SearchOptions)"/>.</exception>
+    public SearchResults Search(Query query, SearchOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(options);
@@ -105,10 +141,12 @@ public sealed unsafe class Searcher : IDisposable
             using (var lease = _handle.Lease())
             {
                 TdnString result, err;
+                uint cancelled = 0;
+                using var cancel = Ffi.Cancellable(cancellationToken, &cancelled);
                 fixed (byte* rp = request.Buffer.WrittenSpan)
                 {
                     Ffi.Check(NativeMethods.tdn_searcher_search(
-                        (TdnSearcher*)lease.Pointer, rp, (nuint)request.Buffer.WrittenCount, &result, &err), err);
+                        (TdnSearcher*)lease.Pointer, rp, (nuint)request.Buffer.WrittenCount, cancel.Pointer, &result, &err), err, cancellationToken);
                 }
                 root = Ffi.TakeJson(result);
             }
@@ -186,6 +224,20 @@ public sealed unsafe class Searcher : IDisposable
     /// <summary>Counts the documents matching <paramref name="query"/> without retrieving them.</summary>
     /// <inheritdoc cref="Search(Query, int, int)" path="/param[@name='query']|/exception"/>
     public long Count(Query query) => Search(query, limit: 0).TotalCount;
+
+    /// <summary>
+    /// Counts the documents matching <paramref name="query"/> without retrieving them, and stops
+    /// early if <paramref name="cancellationToken"/> is canceled (checked before each segment; see
+    /// <see cref="Search(Query, SearchOptions, CancellationToken)"/>).
+    /// </summary>
+    /// <param name="query">The query; see <see cref="Query"/>.</param>
+    /// <param name="cancellationToken">Stops the count when canceled.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <inheritdoc cref="Search(Query, int, int)" path="/exception"/>
+    public long Count(Query query, CancellationToken cancellationToken) =>
+        Search(query, CountOnly, cancellationToken).TotalCount;
+
+    private static readonly SearchOptions CountOnly = new() { Limit = 0 };
 
     /// <summary>
     /// Statistics of this searcher's snapshot: segments, document counts, and sizes on disk per

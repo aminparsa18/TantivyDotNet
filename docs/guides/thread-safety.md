@@ -58,6 +58,26 @@ An index allows one open writer at a time. A second `CreateWriter`, in the same 
 - **A failed commit rolls back.** If `Commit()` throws (for example the disk is full), the writer discards the changes since the last successful commit, as `Rollback()` does, and stays usable. Add the documents again to retry.
 - **`Dispose()` doesn't commit.** Uncommitted changes are discarded. Commit first.
 
+## Cancellation
+
+`Searcher.Search`, `Searcher.Count` and `IndexWriter.ForceMerge` have overloads that take a `CancellationToken`. They still run synchronously on the calling thread. Canceling the token, from any thread, makes the native code stop at its next check, and the call throws `OperationCanceledException`:
+
+- **A search** checks before searching each segment and before loading each hit's stored fields. It returns no partial results. A segment that is being searched is searched to its end, so on an index merged into one segment, a search can only stop while it loads the hits.
+- **A forced merge** checks before each merge. A merge that has started runs to its end, because Tantivy can't interrupt one. Merges that finished are kept, and the index stays valid.
+
+`Commit()` has no such overload: once it has started, stopping it halfway isn't safe.
+
+There are no `SearchAsync` methods, because a search doesn't wait on I/O that could be awaited. In ASP.NET Core, call `Search` directly and pass `HttpContext.RequestAborted`, so a search for a request that is gone stops early:
+
+```csharp
+app.MapGet("/search", (string q, SearcherManager manager, HttpContext http) =>
+{
+    using var lease = manager.Acquire();
+    var results = lease.Searcher.Search(q, new SearchOptions { Limit = 20 }, http.RequestAborted);
+    return results.Select(h => h.Document.ToJson());
+});
+```
+
 ## Disposal
 
 Every `SearchIndex`, `IndexWriter`, `Searcher`, `SearcherManager` and `SearcherLease` owns native resources: memory, memory-mapped files, and for writers the lock and indexing threads. Dispose them, ideally with `using`. All of them can be disposed more than once, and using one after disposing it throws `ObjectDisposedException`.

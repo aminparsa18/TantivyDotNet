@@ -12,6 +12,7 @@ use tantivy::index::SegmentMeta;
 use tantivy::indexer::{LogMergePolicy, MergePolicy, NoMergePolicy};
 use tantivy::{Index, IndexWriter};
 
+use crate::cancel::Cancel;
 use crate::ffi::{FfiError, FfiResult};
 
 #[derive(Deserialize, Clone, Default)]
@@ -85,22 +86,27 @@ const MAX_ROUNDS: usize = 8;
 /// Merges the committed segments until at most `max_segments` remain and none has deleted
 /// documents. Background merges are paused (NoMergePolicy) meanwhile and `policy` is restored
 /// afterwards. Uncommitted segments are left alone.
+///
+/// `cancel` is checked before each merge: a merge that has started runs to its end (Tantivy can't
+/// stop one), and the merges finished before the cancellation are kept.
 pub fn force_merge(
     writer: &mut IndexWriter,
     index: &Index,
     policy: &MergePolicySpec,
     max_segments: usize,
+    cancel: Cancel,
 ) -> FfiResult<()> {
     if max_segments == 0 {
         return Err(FfiError::invalid("max_segments must be at least 1"));
     }
+    cancel.check()?;
     writer.set_merge_policy(Box::new(NoMergePolicy));
-    let result = merge_rounds(writer, index, max_segments);
+    let result = merge_rounds(writer, index, max_segments, cancel);
     writer.set_merge_policy(policy.build());
     result
 }
 
-fn merge_rounds(writer: &mut IndexWriter, index: &Index, max_segments: usize) -> FfiResult<()> {
+fn merge_rounds(writer: &mut IndexWriter, index: &Index, max_segments: usize, cancel: Cancel) -> FfiResult<()> {
     let mut last_error = None;
     for round in 0..MAX_ROUNDS {
         let plan = plan(index.searchable_segment_metas()?, max_segments);
@@ -108,6 +114,7 @@ fn merge_rounds(writer: &mut IndexWriter, index: &Index, max_segments: usize) ->
             return Ok(());
         }
         for ids in plan {
+            cancel.check()?;
             // Fails when a background merge started before the pause owns one of these segments
             // and commits first; the next round plans again from the new segment set.
             if let Err(e) = writer.merge(&ids).wait() {

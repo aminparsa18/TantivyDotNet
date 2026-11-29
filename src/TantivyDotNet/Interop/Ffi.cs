@@ -8,13 +8,19 @@ namespace TantivyDotNet.Interop;
 internal static unsafe class Ffi
 {
     /// <summary>Must match <c>ABI_VERSION</c> in native/src/lib.rs.</summary>
-    internal const uint ExpectedAbiVersion = 6;
+    internal const uint ExpectedAbiVersion = 7;
 
     /// <summary>Mirrors <c>WRITER_IGNORE_UNKNOWN_FIELDS</c> in native/src/lib.rs (flags of <c>tdn_index_writer</c>).</summary>
     internal const uint WriterIgnoreUnknownFields = 1;
 
     /// <summary>Mirrors <c>READER_RELOAD_ON_COMMIT</c> in native/src/lib.rs (flags of <c>tdn_index_reader</c>).</summary>
     internal const uint ReaderReloadOnCommit = 1;
+
+    /// <summary>
+    /// Mirrors <c>status::CANCELLED</c> in native/src/ffi.rs: the call saw its cancellation flag set.
+    /// Not a <see cref="TantivyErrorCode"/>; it becomes an <see cref="OperationCanceledException"/>.
+    /// </summary>
+    internal const int StatusCancelled = 11;
 
     private static volatile bool s_abiChecked;
 
@@ -44,6 +50,45 @@ internal static unsafe class Ffi
             var code when Enum.IsDefined(code) => new TantivyException(code, message),
             _ => new TantivyException(TantivyErrorCode.Error, $"(unknown native status {status}) {message}"),
         };
+    }
+
+    /// <summary>
+    /// Like <see cref="Check(int, TdnString)"/>, but a cancelled call (see <see cref="CancelFlag"/>)
+    /// throws <see cref="OperationCanceledException"/> for <paramref name="token"/>.
+    /// </summary>
+    internal static void Check(int status, TdnString error, CancellationToken token)
+    {
+        if (status == StatusCancelled)
+        {
+            TakeString(error);
+            throw new OperationCanceledException(token);
+        }
+        Check(status, error);
+    }
+
+    /// <summary>
+    /// Links <paramref name="token"/> to a native cancellation flag: <paramref name="flag"/> (a
+    /// local of the caller, which outlives the native call) is set to 1 when the token is canceled,
+    /// and the native code polls it. Throws right away if the token is already canceled. Dispose the
+    /// result after the native call returns; disposing waits for a callback that is running, so the
+    /// flag is never written after the caller's frame is gone.
+    /// </summary>
+    /// <returns>The registration, and the pointer to pass to native code: null for a token that can't be canceled.</returns>
+    internal static CancelFlag Cancellable(CancellationToken token, uint* flag)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!token.CanBeCanceled) return default;
+        var registration = token.UnsafeRegister(static state => Volatile.Write(ref *(uint*)(nint)state!, 1u), (nint)flag);
+        return new CancelFlag(registration, flag);
+    }
+
+    /// <summary>A native cancellation flag linked to a token, from <see cref="Cancellable"/>.</summary>
+    internal readonly struct CancelFlag(CancellationTokenRegistration registration, uint* pointer) : IDisposable
+    {
+        /// <summary>The flag to pass to native code, or null.</summary>
+        public uint* Pointer { get; } = pointer;
+
+        public void Dispose() => registration.Dispose();
     }
 
     /// <summary>Copies a native UTF-8 buffer into a managed string and frees the buffer.</summary>

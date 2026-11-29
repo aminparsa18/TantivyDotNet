@@ -220,7 +220,8 @@ mod tests {
             assert!(segments >= 5);
             dir.space.store(space, Ordering::SeqCst);
             let started = std::time::Instant::now();
-            let error = crate::merging::force_merge(&mut writer, &index, &NONE, 1).unwrap_err();
+            let error =
+                crate::merging::force_merge(&mut writer, &index, &NONE, 1, crate::cancel::Cancel::NONE).unwrap_err();
             assert_eq!(error.code, crate::ffi::status::DISK_FULL, "space {space}: {}", error.message);
             // No retry rounds (they sleep 20 ms, 40 ms, ...).
             assert!(started.elapsed() < std::time::Duration::from_millis(500), "{:?}", started.elapsed());
@@ -229,7 +230,7 @@ mod tests {
             assert!(crate::integrity::verify(&index, true).unwrap().is_empty());
 
             dir.space.store(u64::MAX, Ordering::SeqCst);
-            crate::merging::force_merge(&mut writer, &index, &NONE, 1).unwrap();
+            crate::merging::force_merge(&mut writer, &index, &NONE, 1, crate::cancel::Cancel::NONE).unwrap();
             assert_eq!(index.searchable_segment_metas().unwrap().len(), 1);
             assert_eq!(live_docs(&index), 500);
         }
