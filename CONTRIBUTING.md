@@ -93,6 +93,7 @@ Add tests for every change in `tests/TantivyDotNet.Tests`. If the feature can be
 Longer-running tests:
 
 - Stress and leak tests run for a few seconds by default. Set `TDN_STRESS_SECONDS=120` to run them longer.
+- The soak test (`SoakTests`) is skipped unless `TDN_SOAK_MINUTES` is set. It indexes, merges, searches and reopens one index for that long, and fails if memory, open index files or threads keep growing. `TDN_SOAK_REPORT=<file>.csv` saves the samples. A few minutes is enough to try it locally; the nightly Soak workflow runs it for 3 hours on every OS.
 - Fuzzing needs a nightly toolchain and `cargo install cargo-fuzz`. In `native/fuzz`: `cargo +nightly fuzz build -O`, then `./run_all.sh 300` to run every target for 5 minutes. CI fuzzes each target on every change under `native/`.
 
 ### Changelog
