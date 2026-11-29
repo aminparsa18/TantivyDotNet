@@ -11,3 +11,11 @@ TantivyDotNet.IndexWriter.ForceMerge(int maxSegments, System.Threading.Cancellat
 TantivyDotNet.Searcher.Count(TantivyDotNet.Query! query, System.Threading.CancellationToken cancellationToken) -> long
 TantivyDotNet.Searcher.Search(TantivyDotNet.Query! query, TantivyDotNet.SearchOptions! options, System.Threading.CancellationToken cancellationToken) -> TantivyDotNet.SearchResults!
 TantivyDotNet.Searcher.Search(string! query, TantivyDotNet.SearchOptions! options, System.Threading.CancellationToken cancellationToken) -> TantivyDotNet.SearchResults!
+TantivyDotNet.IndexCorruptedException
+TantivyDotNet.IndexCorruptedException.IndexCorruptedException(string! message) -> void
+TantivyDotNet.IndexLockedException
+TantivyDotNet.IndexLockedException.IndexLockedException(string! message) -> void
+TantivyDotNet.DiskFullException
+TantivyDotNet.DiskFullException.DiskFullException(string! message) -> void
+TantivyDotNet.IncompatibleIndexException
+TantivyDotNet.IncompatibleIndexException.IncompatibleIndexException(string! message) -> void

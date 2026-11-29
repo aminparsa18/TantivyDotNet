@@ -52,3 +52,27 @@ public class TantivyException : Exception
 
 /// <summary>Thrown when a query string isn't valid Tantivy query syntax or references unknown fields.</summary>
 public sealed class QueryParseException(string message) : TantivyException(TantivyErrorCode.QueryParse, message);
+
+/// <summary>
+/// The index's files are damaged. Thrown with <see cref="TantivyErrorCode.Corrupted"/>; see that code
+/// for the causes and what to do.
+/// </summary>
+public sealed class IndexCorruptedException(string message) : TantivyException(TantivyErrorCode.Corrupted, message);
+
+/// <summary>
+/// Another writer holds the index lock. Thrown with <see cref="TantivyErrorCode.LockBusy"/>. Only one
+/// <see cref="IndexWriter"/> may exist per index: dispose the other one, or wait for it, and try again.
+/// </summary>
+public sealed class IndexLockedException(string message) : TantivyException(TantivyErrorCode.LockBusy, message);
+
+/// <summary>
+/// The disk is full or the disk quota is used up. Thrown with <see cref="TantivyErrorCode.DiskFull"/>;
+/// the index stays at its last commit.
+/// </summary>
+public sealed class DiskFullException(string message) : TantivyException(TantivyErrorCode.DiskFull, message);
+
+/// <summary>
+/// The index was written in a Tantivy format this version can't read. Thrown with
+/// <see cref="TantivyErrorCode.IncompatibleIndex"/>.
+/// </summary>
+public sealed class IncompatibleIndexException(string message) : TantivyException(TantivyErrorCode.IncompatibleIndex, message);

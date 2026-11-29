@@ -28,6 +28,5 @@ Decide whether to do this, or keep it documented. If it's kept documented, consi
 ## Make the .NET API feel native
 
 - **Finer-grained cancellation.** `Search`, `Count` and `ForceMerge` take a `CancellationToken`, checked per segment and per loaded hit during a search, and before each merge. Within a segment a search can't stop, so on an index merged into one segment it only stops while loading hits. Checking inside a segment would mean wrapping Tantivy's scorers without losing Block-WAND. A merge in progress can't stop either: that needs support in Tantivy's merger.
-- **Exception types.** Errors are a `TantivyException` with a `Code`, plus `QueryParseException`. Consider subclasses such as `IndexCorruptedException` and `IndexLockedException` for `catch` clauses. They could ship in a minor release, since `TantivyException` stays the base type.
 - **Typed aggregations.** A typed request builder (terms, range, histogram, stats) and matching result types, replacing the raw JSON string and `JsonElement`. This is the largest design item. It can be added after 1.0 without breaking anything.
 - **XML documentation review.** The build produces docs with 0 warnings. Remaining work: check that every public member that can throw has `<exception>` tags with the codes it can produce.

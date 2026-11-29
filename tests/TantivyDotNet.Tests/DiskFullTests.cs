@@ -57,7 +57,7 @@ public class DiskFullTests
         // A merge needs room for the merged segment: it fails the same way and changes nothing.
         int segments = index.GetStats().Segments.Count;
         Assert.True(segments > 1, $"{segments} segment(s)");
-        var mergeError = Assert.Throws<TantivyException>(() => writer.ForceMerge(1));
+        var mergeError = Assert.Throws<DiskFullException>(() => writer.ForceMerge(1));
         Assert.Equal(TantivyErrorCode.DiskFull, mergeError.Code);
         AssertAtLastCommit();
         Assert.Equal(segments, index.GetStats().Segments.Count);

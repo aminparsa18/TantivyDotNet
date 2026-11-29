@@ -47,6 +47,10 @@ internal static unsafe class Ffi
         throw (TantivyErrorCode)status switch
         {
             TantivyErrorCode.QueryParse => new QueryParseException(message),
+            TantivyErrorCode.Corrupted => new IndexCorruptedException(message),
+            TantivyErrorCode.LockBusy => new IndexLockedException(message),
+            TantivyErrorCode.DiskFull => new DiskFullException(message),
+            TantivyErrorCode.IncompatibleIndex => new IncompatibleIndexException(message),
             var code when Enum.IsDefined(code) => new TantivyException(code, message),
             _ => new TantivyException(TantivyErrorCode.Error, $"(unknown native status {status}) {message}"),
         };
