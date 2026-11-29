@@ -161,6 +161,29 @@ try
     }
     using (var lifecycleReopened = SearchIndex.Open(lifecycleDir))
         Check(lifecycleReopened.Settings.DocStoreCompression == DocStoreCompression.Zstd && lifecycleReopened.Settings.ZstdLevel == 5, "settings saved with the index");
+
+    // Batches: source-generated serialization into a reused buffer, async sequences, NDJSON.
+    using (var batches = SearchIndex.CreateInRam(schema))
+    using (var w = batches.CreateWriter())
+    {
+        var books = Enumerable.Range(0, 50).Select(i => new Book($"s{i}", $"Batch {i}", "batched", (ulong)(2000 + i), "/batch"));
+        long added = w.AddDocuments(books, SmokeJson.Default.Book);
+        added += await w.AddDocumentsAsync(Async(books), SmokeJson.Default.Book);
+        added += w.AddDocumentsFromNdjson(new MemoryStream("﻿{\"id\": \"n1\"}\r\n\n{\"id\": \"n2\"}"u8.ToArray()));
+        added += await w.AddDocumentsFromNdjsonAsync(new MemoryStream("{\"id\": \"n3\"}\n"u8.ToArray()));
+        w.Commit();
+        using var s = batches.CreateSearcher();
+        Check(added == 103 && s.DocumentCount == 103, $"batches added {added}, searcher sees {s.DocumentCount}");
+
+        static async IAsyncEnumerable<Book> Async(IEnumerable<Book> items)
+        {
+            foreach (var item in items)
+            {
+                await Task.Yield();
+                yield return item;
+            }
+        }
+    }
 }
 catch (Exception e)
 {
