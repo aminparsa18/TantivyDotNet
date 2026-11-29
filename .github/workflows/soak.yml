@@ -1,0 +1,70 @@
+name: Soak
+
+# Runs SoakTests for hours (TDN_SOAK_MINUTES): one index indexed, merged, searched, refreshed and
+# reopened the whole time, with memory, open index files and threads sampled and checked for
+# growth. Nightly and on demand; the regular CI skips it. The samples are uploaded as a CSV.
+on:
+  schedule:
+    - cron: '23 1 * * *'   # nightly, 01:23 UTC
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to run (GitHub stops jobs at 6 hours)
+        default: '180'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  soak:
+    name: soak (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    # The run itself, plus building and checking afterwards.
+    timeout-minutes: ${{ fromJSON(inputs.minutes || '180') + 45 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The version comes from native/rust-toolchain.toml.
+      - name: Rust toolchain
+        working-directory: native
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
+
+      # Release: the native library is built optimized, as shipped.
+      - name: Soak test
+        env:
+          TDN_SOAK_MINUTES: ${{ inputs.minutes || '180' }}
+          TDN_SOAK_REPORT: ${{ runner.temp }}/soak-${{ matrix.os }}.csv
+        run: >
+          dotnet test --project tests/TantivyDotNet.Tests -c Release -f net10.0 --
+          --filter-class TantivyDotNet.Tests.SoakTests
+
+      - name: Samples
+        if: always()
+        run: cat "$RUNNER_TEMP/soak-${{ matrix.os }}.csv" || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: soak-${{ matrix.os }}
+          path: ${{ runner.temp }}/soak-${{ matrix.os }}.csv
+          if-no-files-found: ignore
