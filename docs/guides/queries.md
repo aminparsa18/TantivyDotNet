@@ -105,7 +105,8 @@ var results = searcher.Search(query, new SearchOptions
 `Limit` and `Offset` page through the hits. `TotalCount` counts every match. Large offsets are slow, because every skipped hit is still ranked. For deep paging, pass the last hit's [`Cursor`](xref:TantivyDotNet.SearchHit.Cursor) as `SearchAfter`, with the same `OrderBy`:
 
 ```csharp
-var order = new[] { SortBy.Field("year", descending: true) };
+// End with a unique fast field (here the id), so no two hits tie: see below.
+var order = new[] { SortBy.Field("year", descending: true), SortBy.Field("id") };
 var page = searcher.Search(query, new SearchOptions { Limit = 50, OrderBy = order });
 while (page.Count > 0)
 {
@@ -118,12 +119,7 @@ A cursor is a string, so you can hand it to a client and get it back with the ne
 
 - On the searcher that returned the cursor, the next page is exact.
 - On a newer searcher (after a commit or merge), paging continues with the documents that sort after the cursor's sort values. Documents committed meanwhile show up if they sort after the cursor; deleted ones disappear; a document whose sort value changed can show up twice or not at all.
-- Documents tied with the cursor on every sort key are skipped on a newer searcher. End `OrderBy` with a unique fast field, such as the document's id, so no two documents tie:
-
-```csharp
-var order = new[] { SortBy.Field("year", descending: true), SortBy.Field("id") };
-```
-
+- Documents tied with the cursor on every sort key are skipped on a newer searcher. That's why the example ends `OrderBy` with the id: with a unique last key, no two documents tie.
 - Relevance scores change as the index changes, so paging by score across commits is approximate.
 
 To page through one unchanging snapshot instead, keep the same `Searcher` or `SearcherLease` for the whole listing. Start over (without `SearchAfter`) when the user changes the query or the order: a cursor only works with the `OrderBy` it came from.

@@ -122,7 +122,8 @@ public sealed class SearchOptions
     /// </remarks>
     /// <example>
     /// <code>
-    /// var options = new SearchOptions { Limit = 100, OrderBy = [SortBy.Field("date", descending: true)] };
+    /// // The unique last key ("id", a fast field) keeps a refresh between pages from skipping ties.
+    /// var options = new SearchOptions { Limit = 100, OrderBy = [SortBy.Field("date", descending: true), SortBy.Field("id")] };
     /// for (var page = searcher.Search(query, options); page.Count > 0;
     ///      page = searcher.Search(query, new SearchOptions { Limit = 100, OrderBy = options.OrderBy, SearchAfter = page[^1].Cursor }))
     /// {

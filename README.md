@@ -36,7 +36,7 @@ The library is trimming- and NativeAOT-compatible (`IsAotCompatible`). Avoid the
 using TantivyDotNet;
 
 var schema = new SchemaBuilder()
-    .AddStringField("id", stored: true)          // exact-match: good for IDs and deletes
+    .AddStringField("id", stored: true, fast: true)  // exact-match: IDs, deletes, sort tie-breaks
     .AddTextField("title", stored: true)         // tokenized full text
     .AddTextField("body")
     .AddU64Field("year", stored: true, fast: true)
@@ -101,9 +101,11 @@ var results = searcher.Search(query, new SearchOptions
 ```
 
 - Sorting takes one or more keys: fast fields (`fast: true`) of any type except facets and JSON, and `SortBy.Score()`. Documents without a value come last, and `hit.SortValues` holds the values sorted by. Unless the score is a key, relevance isn't computed, so `hit.Score` is `NaN`.
-- For deep paging, don't use `Offset`, which gets slower as it grows. Pass the last hit's `Cursor` as `SearchAfter` (with the same `OrderBy`) to get the next page:
+- For deep paging, don't use `Offset`, which gets slower as it grows. Pass the last hit's `Cursor` as `SearchAfter` (with the same `OrderBy`) to get the next page. End `OrderBy` with a unique fast field such as the id: if the searcher refreshes between pages, hits tied with the cursor on every key are skipped.
   ```csharp
-  var next = searcher.Search(query, new SearchOptions { Limit = 20, OrderBy = order, SearchAfter = results[^1].Cursor });
+  SortBy[] order = [SortBy.Field("year", descending: true), SortBy.Field("id")];   // unique last key
+  var first = searcher.Search(query, new SearchOptions { Limit = 20, OrderBy = order });
+  var next = searcher.Search(query, new SearchOptions { Limit = 20, OrderBy = order, SearchAfter = first[^1].Cursor });
   ```
 - Snippets highlight matches in stored text fields:
   ```csharp
