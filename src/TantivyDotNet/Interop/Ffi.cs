@@ -8,7 +8,7 @@ namespace TantivyDotNet.Interop;
 internal static unsafe class Ffi
 {
     /// <summary>Must match <c>ABI_VERSION</c> in native/src/lib.rs.</summary>
-    internal const uint ExpectedAbiVersion = 5;
+    internal const uint ExpectedAbiVersion = 6;
 
     /// <summary>Mirrors <c>WRITER_IGNORE_UNKNOWN_FIELDS</c> in native/src/lib.rs (flags of <c>tdn_index_writer</c>).</summary>
     internal const uint WriterIgnoreUnknownFields = 1;

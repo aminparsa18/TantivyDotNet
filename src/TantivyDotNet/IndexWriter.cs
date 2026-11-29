@@ -21,6 +21,15 @@ namespace TantivyDotNet;
 /// <see cref="Dispose"/> does <b>not</b> commit: anything added or deleted since the last
 /// <see cref="Commit"/> is discarded. Only one writer may exist per index at a time.
 /// </para>
+/// <para>
+/// <b>Failures leave the index at its last commit.</b> Indexing threads write segment files while
+/// documents are added, not only on commit, so a full disk can surface in an add, an update, a
+/// commit or a merge. Each throws <see cref="TantivyException"/> with
+/// <see cref="TantivyErrorCode.DiskFull"/> (or <see cref="TantivyErrorCode.Io"/> for other IO
+/// errors). An add, update or commit that fails this way rolls the writer back to the last commit,
+/// as <see cref="Rollback"/> does, and the writer can be used again: free some space and add the
+/// documents since the last commit again.
+/// </para>
 /// </remarks>
 public sealed unsafe class IndexWriter : IDisposable
 {
@@ -33,7 +42,13 @@ public sealed unsafe class IndexWriter : IDisposable
     /// values, for example <c>{"title": "Of Mice and Men", "year": 1937}</c>. A property that isn't a
     /// schema field is an error unless the writer was created with <see cref="IndexWriterOptions.IgnoreUnknownFields"/>.
     /// </summary>
-    /// <exception cref="TantivyException">With <see cref="TantivyErrorCode.InvalidArgument"/> if the JSON is invalid, a value doesn't match its field type, or a field is unknown.</exception>
+    /// <exception cref="TantivyException">
+    /// With <see cref="TantivyErrorCode.InvalidArgument"/> if the JSON is invalid, a value doesn't
+    /// match its field type, or a field is unknown; nothing changes then. With
+    /// <see cref="TantivyErrorCode.DiskFull"/> or <see cref="TantivyErrorCode.Io"/> if an indexing
+    /// thread couldn't write the documents added so far; the writer was then rolled back to the last
+    /// commit (see the <see cref="IndexWriter"/> remarks).
+    /// </exception>
     public void AddDocument(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -48,6 +63,7 @@ public sealed unsafe class IndexWriter : IDisposable
     /// adds it. This overload is trimming- and NativeAOT-safe. JSON property names must match the
     /// schema's field names.
     /// </summary>
+    /// <exception cref="TantivyException">As for <see cref="AddDocument(string)"/>.</exception>
     public void AddDocument<T>(T document, JsonTypeInfo<T> typeInfo)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -60,6 +76,7 @@ public sealed unsafe class IndexWriter : IDisposable
     /// System.Text.Json and adds it. Property names must match the schema's field names exactly.
     /// For trimmed or NativeAOT apps, use <see cref="AddDocument{T}(T, JsonTypeInfo{T})"/> instead.
     /// </summary>
+    /// <exception cref="TantivyException">As for <see cref="AddDocument(string)"/>.</exception>
     [RequiresUnreferencedCode("Reflection-based JSON serialization. Use AddDocument<T>(T, JsonTypeInfo<T>) for trimmed apps.")]
     [RequiresDynamicCode("Reflection-based JSON serialization. Use AddDocument<T>(T, JsonTypeInfo<T>) for NativeAOT apps.")]
     public void AddDocument(object document)
@@ -110,7 +127,12 @@ public sealed unsafe class IndexWriter : IDisposable
     /// </summary>
     /// <param name="term">An exact term of an indexed field. It isn't analyzed (see <see cref="Query.Term(string, string)"/>).</param>
     /// <param name="json">The new document; see <see cref="AddDocument(string)"/>.</param>
-    /// <exception cref="TantivyException">With <see cref="TantivyErrorCode.InvalidArgument"/> if the term doesn't fit the schema or the document is invalid. Nothing is deleted then.</exception>
+    /// <exception cref="TantivyException">
+    /// With <see cref="TantivyErrorCode.InvalidArgument"/> if the term doesn't fit the schema or the
+    /// document is invalid; nothing is deleted then. With <see cref="TantivyErrorCode.DiskFull"/> or
+    /// <see cref="TantivyErrorCode.Io"/> as for <see cref="AddDocument(string)"/>: the writer was rolled
+    /// back to the last commit.
+    /// </exception>
     public void UpdateDocument(TermQuery term, string json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -159,10 +181,18 @@ public sealed unsafe class IndexWriter : IDisposable
     /// last successful commit are discarded, and the writer can be used again. Add them again
     /// to retry.
     /// </remarks>
-    /// <exception cref="TantivyException">The commit failed; the writer was rolled back.</exception>
+    /// <exception cref="TantivyException">
+    /// The commit failed, for example with <see cref="TantivyErrorCode.DiskFull"/> or
+    /// <see cref="TantivyErrorCode.Io"/>; the writer was rolled back. The index is unchanged.
+    /// </exception>
     public void Commit() => Run(&NativeMethods.tdn_writer_commit);
 
     /// <summary>Discards all changes since the last commit.</summary>
+    /// <remarks>
+    /// Background merges running at that point are abandoned, not waited for: they finish or fail in
+    /// the background without publishing anything, and their files are cleaned up later. The same
+    /// happens when a failed add, update or commit rolls the writer back.
+    /// </remarks>
     public void Rollback() => Run(&NativeMethods.tdn_writer_rollback);
 
     /// <summary>
@@ -177,6 +207,13 @@ public sealed unsafe class IndexWriter : IDisposable
     /// (see <see cref="GarbageCollectFiles"/>). Searchers created before the merge keep their snapshot.
     /// </remarks>
     /// <param name="maxSegments">The number of segments to merge down to. Default 1.</param>
+    /// <exception cref="TantivyException">
+    /// With <see cref="TantivyErrorCode.DiskFull"/> if there isn't room for the merged segments, or
+    /// <see cref="TantivyErrorCode.Corrupted"/> if a segment to merge is damaged (see
+    /// <see cref="SearchIndex.VerifyIntegrity"/>). The documents are unchanged either way: the failed
+    /// merge publishes nothing, and merges that finished before it are kept. Uncommitted changes stay
+    /// pending.
+    /// </exception>
     public void ForceMerge(int maxSegments = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSegments);
@@ -211,8 +248,10 @@ public sealed unsafe class IndexWriter : IDisposable
     /// <remarks>
     /// Blocks until background segment merges started by earlier commits have finished, as Lucene's
     /// <c>IndexWriter.Dispose()</c> does, so their work isn't lost. After a large commit this can take
-    /// a while. A writer that is never disposed is released by its finalizer, which doesn't wait:
-    /// running merges are abandoned (their files are cleaned up later) and the lock is released.
+    /// a while. Merges abandoned by an earlier rollback (see <see cref="Rollback"/>) aren't waited for,
+    /// and may still read the index files for a while after this returns. A writer that is never
+    /// disposed is released by its finalizer, which doesn't wait: running merges are abandoned
+    /// (their files are cleaned up later) and the lock is released.
     /// </remarks>
     public void Dispose() => _handle.DisposeExplicitly();
 

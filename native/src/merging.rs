@@ -111,6 +111,12 @@ fn merge_rounds(writer: &mut IndexWriter, index: &Index, max_segments: usize) ->
             // Fails when a background merge started before the pause owns one of these segments
             // and commits first; the next round plans again from the new segment set.
             if let Err(e) = writer.merge(&ids).wait() {
+                let e = FfiError::from(e);
+                // A full disk or damaged segments fail every round again, each after rewriting
+                // segments up to the failure; only the race above is worth another round.
+                if matches!(e.code, crate::ffi::status::DISK_FULL | crate::ffi::status::CORRUPTED) {
+                    return Err(e);
+                }
                 last_error = Some(e);
                 std::thread::sleep(Duration::from_millis(20 * (round as u64 + 1)));
                 break;
@@ -118,7 +124,7 @@ fn merge_rounds(writer: &mut IndexWriter, index: &Index, max_segments: usize) ->
         }
     }
     Err(match last_error {
-        Some(e) => e.into(),
+        Some(e) => e,
         None => FfiError::new(crate::ffi::status::ERROR, "force merge did not converge"),
     })
 }

@@ -4,6 +4,18 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- `TantivyErrorCode.DiskFull`: an add, update, commit or merge that runs out of disk space (or disk quota) throws `TantivyException` with this code. The index stays at its last commit.
+- `TantivyErrorCode.Corrupted`: an operation that runs into damaged index files (cut short, garbled, or missing although the latest commit lists them) throws `TantivyException` with this code. The message names the damaged files when they're known.
+- `SearchIndex.VerifyIntegrity()` checks that every file of the latest commit exists and matches the checksum written with it, and returns an `IntegrityReport` listing the missing and damaged files. The deployment guide has a new section on full disks and damaged indexes.
+
+### Changed
+
+- **Breaking**: errors that had `TantivyErrorCode.Io` or `Error` now have a more specific code. A full disk is `DiskFull`, not `Io`. A segment file the latest commit lists but that doesn't exist is `Corrupted`, not `Io`; a missing `meta.json` (no index in the directory) is still `Io`. Cut-short or garbled files, and merges or searches that fail on damaged data, are `Corrupted`, not `Io`, `Error` or `Panic`. Code that filters on `Code == TantivyErrorCode.Io` to handle a full disk needs to check `DiskFull` too.
+- When an indexing thread fails to write the documents it was given, for example on a full disk, `AddDocument` and `UpdateDocument` now throw that error (`DiskFull`) and roll the writer back to the last commit, as a failed `Commit()` does. Before, they and every later call threw a generic "An index writer was killed" error (`Error`), until the next `Commit()` or `Rollback()`.
+- `ForceMerge` no longer retries a merge that fails on a full disk or damaged data. It throws right away.
+
 ## [1.0.0-rc.2] - 2026-11-24
 
 ### Changed

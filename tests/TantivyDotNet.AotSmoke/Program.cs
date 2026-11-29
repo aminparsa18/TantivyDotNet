@@ -55,6 +55,8 @@ try
     using var reopened = SearchIndex.Open(dir);
     using var searcher = reopened.CreateSearcher();
     Check(searcher.DocumentCount == 3, $"document count after delete = {searcher.DocumentCount}");
+    var integrity = reopened.VerifyIntegrity();
+    Check(integrity.IsIntact && integrity.Problems.Count == 0, $"integrity of the reopened index: {integrity}");
 
     var parsed = searcher.Search("rabbits", limit: 5, defaultFields: ["body"]);
     Check(parsed.Count == 1 && parsed[0].Document.GetString("id") == "b1", "parsed query finds b1");

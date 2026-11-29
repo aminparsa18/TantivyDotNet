@@ -22,6 +22,7 @@ mod directory;
 mod documents;
 mod facets;
 mod ffi;
+mod integrity;
 mod merging;
 mod query_spec;
 mod schema_spec;
@@ -45,7 +46,7 @@ use tantivy::{DocAddress, Index, IndexReader, IndexWriter, ReloadPolicy, Searche
 use ffi::{guard, handle, str_arg, write_out, FfiError, FfiResult};
 
 /// Bumped whenever the exported C ABI changes; the managed side checks it on load.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 /// A Rust-owned UTF-8 buffer handed to the caller. Release with `tdn_string_free`.
 #[repr(C)]
@@ -195,7 +196,8 @@ pub unsafe extern "C" fn tdn_index_open_in_dir(
         let path = str_arg(path_ptr, path_len, "path")?;
         let opened = Index::open(directory::SafeDirectory::open(std::path::Path::new(path))?)?;
         let analyzers = analyzers::load(std::path::Path::new(path))?;
-        let index = TdnIndex::new(opened, analyzers)?;
+        // Opening the reader opens every segment's files.
+        let index = integrity::diagnose(&opened.clone(), || TdnIndex::new(opened, analyzers))?;
         write_out(out, Box::into_raw(Box::new(index)), "index")
     })
 }
@@ -239,6 +241,18 @@ pub unsafe extern "C" fn tdn_index_analyze(
         let tokens = analyzers::analyze(&index.index, name, text)?;
         let json = serde_json::to_string(&tokens).expect("string list serialization cannot fail");
         write_out(out, TdnString::from_string(json), "tokens")
+    })
+}
+
+/// Checks the files of the last commit (see `integrity`) and returns the problems found as a JSON
+/// array of `{"file", "kind": "missing"|"damaged", "message"}`; empty when the index is intact.
+#[no_mangle]
+pub unsafe extern "C" fn tdn_index_verify(index: *const TdnIndex, out: *mut TdnString, err: *mut TdnString) -> i32 {
+    guard(err, || {
+        let index = handle(index, "index")?;
+        let problems = integrity::verify(&index.index, true)?;
+        let json = serde_json::to_string(&problems).expect("problem list serialization cannot fail");
+        write_out(out, TdnString::from_string(json), "problems")
     })
 }
 
@@ -303,8 +317,8 @@ pub unsafe extern "C" fn tdn_writer_add_json(
     guard(err, || {
         let writer = handle(writer, "writer")?;
         let doc = writer.parse_doc(str_arg(json_ptr, json_len, "document")?)?;
-        writer.lock()?.add_document(doc)?;
-        Ok(())
+        let mut w = writer.lock()?;
+        committing::add(&mut w, &writer.merge_policy, |w| w.add_document(doc).map(drop))
     })
 }
 
@@ -325,10 +339,11 @@ pub unsafe extern "C" fn tdn_writer_update_json(
         let writer = handle(writer, "writer")?;
         let term = writer.term(str_arg(term_ptr, term_len, "term")?)?;
         let doc = writer.parse_doc(str_arg(json_ptr, json_len, "document")?)?;
-        let w = writer.lock()?;
-        w.delete_term(term);
-        w.add_document(doc)?;
-        Ok(())
+        let mut w = writer.lock()?;
+        committing::add(&mut w, &writer.merge_policy, |w| {
+            w.delete_term(term);
+            w.add_document(doc).map(drop)
+        })
     })
 }
 
@@ -403,7 +418,10 @@ pub unsafe extern "C" fn tdn_writer_force_merge(
 ) -> i32 {
     guard(err, || {
         let w = handle(writer, "writer")?;
-        merging::force_merge(&mut *w.lock()?, &w.index, &w.merge_policy, max_segments as usize)
+        let mut writer = w.lock()?;
+        integrity::diagnose(&w.index, || {
+            merging::force_merge(&mut writer, &w.index, &w.merge_policy, max_segments as usize)
+        })
     })
 }
 
@@ -458,7 +476,7 @@ pub unsafe extern "C" fn tdn_index_searcher(
 ) -> i32 {
     guard(err, || {
         let index = handle(index, "index")?;
-        index.reader.reload()?;
+        integrity::diagnose(&index.index, || Ok(index.reader.reload()?))?;
         let searcher = TdnSearcher { index: index.index.clone(), searcher: index.reader.searcher() };
         write_out(out, Box::into_raw(Box::new(searcher)), "searcher")
     })
@@ -482,7 +500,7 @@ pub unsafe extern "C" fn tdn_searcher_search(
     guard(err, || {
         let s = handle(searcher, "searcher")?;
         let request = str_arg(request_ptr, request_len, "search request")?;
-        let json = search::run(&s.searcher, &s.index, request)?;
+        let json = integrity::diagnose(&s.index, || search::run(&s.searcher, &s.index, request))?;
         write_out(out, TdnString::from_string(json), "result")
     })
 }
@@ -502,7 +520,8 @@ pub unsafe extern "C" fn tdn_searcher_explain(
     guard(err, || {
         let s = handle(searcher, "searcher")?;
         let query = str_arg(query_ptr, query_len, "query")?;
-        let json = search::explain(&s.searcher, &s.index, query, DocAddress::new(segment_ord, doc_id))?;
+        let address = DocAddress::new(segment_ord, doc_id);
+        let json = integrity::diagnose(&s.index, || search::explain(&s.searcher, &s.index, query, address))?;
         write_out(out, TdnString::from_string(json), "explanation")
     })
 }
@@ -516,7 +535,8 @@ pub unsafe extern "C" fn tdn_searcher_stats(
 ) -> i32 {
     guard(err, || {
         let s = handle(searcher, "searcher")?;
-        write_out(out, TdnString::from_string(stats::to_json(&s.searcher)?), "stats")
+        let json = integrity::diagnose(&s.index, || stats::to_json(&s.searcher))?;
+        write_out(out, TdnString::from_string(json), "stats")
     })
 }
 
@@ -545,7 +565,7 @@ pub unsafe extern "C" fn tdn_index_reader(
         let index = &handle(index, "index")?.index;
         let policy =
             if flags & READER_RELOAD_ON_COMMIT != 0 { ReloadPolicy::OnCommitWithDelay } else { ReloadPolicy::Manual };
-        let reader = index.reader_builder().reload_policy(policy).try_into()?;
+        let reader = integrity::diagnose(index, || Ok(index.reader_builder().reload_policy(policy).try_into()?))?;
         write_out(out, Box::into_raw(Box::new(TdnReader { index: index.clone(), reader })), "reader")
     })
 }
@@ -564,7 +584,7 @@ pub unsafe extern "C" fn tdn_reader_searcher(
     guard(err, || {
         let r = handle(reader, "reader")?;
         if reload != 0 {
-            r.reader.reload()?;
+            integrity::diagnose(&r.index, || Ok(r.reader.reload()?))?;
         }
         let searcher = r.reader.searcher();
         if let Some(current) = current.as_ref() {

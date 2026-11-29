@@ -66,6 +66,13 @@ namespace TantivyDotNet.Native
         [DllImport(__DllName, EntryPoint = "tdn_index_analyze", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern int tdn_index_analyze(TdnIndex* index, byte* name_ptr, nuint name_len, byte* text_ptr, nuint text_len, TdnString* @out, TdnString* err);
 
+        /// <summary>
+        ///  Checks the files of the last commit (see `integrity`) and returns the problems found as a JSON
+        ///  array of `{"file", "kind": "missing"|"damaged", "message"}`; empty when the index is intact.
+        /// </summary>
+        [DllImport(__DllName, EntryPoint = "tdn_index_verify", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+        internal static extern int tdn_index_verify(TdnIndex* index, TdnString* @out, TdnString* err);
+
         [DllImport(__DllName, EntryPoint = "tdn_index_free", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern void tdn_index_free(TdnIndex* index);
 

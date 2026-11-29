@@ -81,6 +81,53 @@ The naming policy matters: schema field names are case-sensitive, and an unknown
 
 `PublishSingleFile` works. The native library is extracted next to the executable unless you set `IncludeNativeLibrariesForSelfExtract`, in which case it's extracted to a temporary directory at startup.
 
+## Full disks, crashes and damaged indexes
+
+An index on disk always opens at its latest commit. Tantivy writes a commit's files before it publishes the commit in `meta.json`, so a process that is killed, or a disk that fills up, in the middle of indexing or merging loses only what wasn't committed yet. The tests kill processes during commits and merges, and fill real disks, to check this on every platform.
+
+### When the disk fills up
+
+Indexing threads write segment files while documents are added, not only on commit, and a merge needs room for the merged segment: up to the size of the segments it merges. So a full disk can surface in `AddDocument`, `UpdateDocument`, `Commit` or `ForceMerge`. Each throws `TantivyException` with `Code == TantivyErrorCode.DiskFull` (also used for a used-up disk quota):
+
+- An add, update or commit that fails rolls the writer back to the last commit, as `Rollback()` does. The writer stays usable: free some space, then add the documents since the last commit again.
+- A merge that fails changes nothing. The index keeps its segments until there's room to merge them.
+
+```csharp
+try
+{
+    foreach (var batch in batches)
+    {
+        foreach (var doc in batch) writer.AddDocument(doc, MyJsonContext.Default.Book);
+        writer.Commit();
+        MarkCommitted(batch); // in your own store: where to resume
+    }
+}
+catch (TantivyException e) when (e.Code == TantivyErrorCode.DiskFull)
+{
+    // The index holds every batch up to the last MarkCommitted, and nothing of the one that failed.
+    // Free space, then resume from the batch after the last committed one.
+}
+```
+
+### When files are damaged
+
+A crash doesn't damage an index, but the disk can, as can other software that changes the files (an antivirus, a sync tool, a partial copy). An operation that runs into damaged files throws `TantivyException` with `Code == TantivyErrorCode.Corrupted`. Tantivy doesn't checksum files as it reads them, since that would mean reading the whole index, so it notices damage only where it breaks what it reads: a file cut short or missing when the index opens, garbled data when a search or merge runs into it. Bytes changed in the middle of a file can go unnoticed, and a search can return wrong results from them.
+
+`SearchIndex.VerifyIntegrity()` reads every file of the latest commit and compares it with the checksum Tantivy wrote with it. Run it when you see `Corrupted`, after restoring a backup or copying an index from another machine, or periodically if the storage is suspect. It takes about as long as reading the index directory once.
+
+```csharp
+var report = index.VerifyIntegrity();
+if (!report.IsIntact)
+{
+    foreach (var problem in report.Problems)
+        logger.LogError("Index file {File} is {Kind}: {Message}", problem.FileName, problem.Kind, problem.Message);
+}
+```
+
+A damaged index can't be repaired: restore it from a backup, or rebuild it from the source data. To back up an index, copy its directory while no writer is open, and run `VerifyIntegrity` on the copy.
+
+One file is an exception. `.managed.json` only lists the files Tantivy may delete when it cleans up. If it's damaged, `SearchIndex.Open` throws `Corrupted` and says so. Delete `.managed.json` and the index opens normally. The files in the directory at that point are then never deleted automatically, even after merges replace them, so rebuild or copy the index when convenient to reclaim the space.
+
 ## Debugging native crashes
 
-Native crashes should not happen: every call into Rust catches panics and turns them into a `TantivyException` with code `Panic`. Please [report](https://github.com/aminparsa18/TantivyDotNet/issues) any you see. To symbolicate a native crash dump, download `tantivy_dotnet-<version>-<rid>-symbols.zip` from the version's [GitHub Release](https://github.com/aminparsa18/TantivyDotNet/releases). Managed symbols are on the NuGet symbol server, with SourceLink.
+Native crashes should not happen: every call into Rust catches panics and turns them into a `TantivyException` with code `Panic`, or `Corrupted` when the panic came from damaged index files (see above). Please [report](https://github.com/aminparsa18/TantivyDotNet/issues) any you see. To symbolicate a native crash dump, download `tantivy_dotnet-<version>-<rid>-symbols.zip` from the version's [GitHub Release](https://github.com/aminparsa18/TantivyDotNet/releases). Managed symbols are on the NuGet symbol server, with SourceLink.

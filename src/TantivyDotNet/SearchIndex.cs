@@ -178,6 +178,30 @@ public sealed unsafe class SearchIndex : IDisposable
     }
 
     /// <summary>
+    /// Checks that every file of the latest commit exists and that its content matches the
+    /// checksum Tantivy wrote with it. Use it after an error with
+    /// <see cref="TantivyErrorCode.Corrupted"/>, after restoring a backup, or after copying an
+    /// index from another machine.
+    /// </summary>
+    /// <remarks>
+    /// This reads every file of the index, so it takes about as long as reading the index
+    /// directory from disk once. It can run while a writer commits and merges: it checks the
+    /// commit that was the latest when it started. If a merge deletes that commit's files in the
+    /// meantime, they're reported as missing; check again to see the new commit.
+    /// <para>
+    /// A killed process doesn't damage an index: Tantivy writes a commit's files before it
+    /// publishes the commit, so the latest commit is always complete. Damage comes from the disk,
+    /// or from other software changing the files.
+    /// </para>
+    /// </remarks>
+    /// <returns>The missing and damaged files; <see cref="IntegrityReport.IsIntact"/> if there are none.</returns>
+    /// <exception cref="TantivyException">
+    /// With <see cref="TantivyErrorCode.Corrupted"/> if <c>meta.json</c>, the list of the commit's
+    /// files, can't be read.
+    /// </exception>
+    public IntegrityReport VerifyIntegrity() => IntegrityReport.Parse(ReadString(&NativeMethods.tdn_index_verify));
+
+    /// <summary>
     /// Runs <paramref name="text"/> through a tokenizer of this index and returns the resulting
     /// terms, to check what a field indexes or how query text is analyzed.
     /// </summary>

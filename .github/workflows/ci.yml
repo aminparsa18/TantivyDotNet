@@ -343,6 +343,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq clang zlib1g-dev
 
       - name: Test (net10.0, net11.0)
+        env:
+          # DiskFullTests fill a small tmpfs (Linux, via sudo) or disk image (macOS); fail rather
+          # than skip if it can't be created. Windows has no such volume: they're skipped there.
+          TDN_REQUIRE_SMALL_VOLUME: ${{ runner.os != 'Windows' && '1' || '' }}
         run: |
           # PACKAGE_PROPS holds several arguments: word splitting is intended.
           # shellcheck disable=SC2086

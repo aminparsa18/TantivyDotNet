@@ -71,11 +71,58 @@ impl Fixture {
 }
 
 /// A RAM directory whose `meta.json` writes fail while `fail_meta` is set, like a commit hitting
-/// an IO error (on Windows: "Access is denied" replacing a file another handle has open).
-#[derive(Clone, Debug, Default)]
+/// an IO error (on Windows: "Access is denied" replacing a file another handle has open), and
+/// that runs out of space once `space` bytes have been written, like a full disk.
+#[derive(Clone, Debug)]
 pub struct FailingDirectory {
     inner: tantivy::directory::RamDirectory,
     pub fail_meta: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Bytes that can still be written; `u64::MAX` (the default) never runs out.
+    pub space: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Default for FailingDirectory {
+    fn default() -> Self {
+        Self {
+            inner: Default::default(),
+            fail_meta: Default::default(),
+            space: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX)),
+        }
+    }
+}
+
+impl FailingDirectory {
+    /// Takes `bytes` from the remaining space, or fails like a write to a full disk: with the OS's
+    /// own error (ENOSPC, ERROR_DISK_FULL), so its text is the one a real full disk produces.
+    fn take_space(space: &std::sync::atomic::AtomicU64, bytes: usize) -> std::io::Result<()> {
+        use std::sync::atomic::Ordering::SeqCst;
+        space
+            .try_update(SeqCst, SeqCst, |left| left.checked_sub(bytes as u64))
+            .map(drop)
+            .map_err(|_| std::io::Error::from_raw_os_error(crate::ffi::DISK_FULL_OS_ERRORS[0]))
+    }
+}
+
+/// A file being written to a `FailingDirectory`; each write takes from its space.
+struct SpaceLimitedWrite {
+    inner: tantivy::directory::WritePtr,
+    space: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl std::io::Write for SpaceLimitedWrite {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        FailingDirectory::take_space(&self.space, buf.len())?;
+        self.inner.write(buf)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+impl tantivy::directory::TerminatingWrite for SpaceLimitedWrite {
+    fn terminate_ref(&mut self, token: tantivy::directory::AntiCallToken) -> std::io::Result<()> {
+        self.inner.terminate_ref(token)
+    }
 }
 
 impl tantivy::Directory for FailingDirectory {
@@ -95,7 +142,8 @@ impl tantivy::Directory for FailingDirectory {
         &self,
         path: &std::path::Path,
     ) -> Result<tantivy::directory::WritePtr, tantivy::directory::error::OpenWriteError> {
-        self.inner.open_write(path)
+        let inner = self.inner.open_write(path)?;
+        Ok(std::io::BufWriter::new(Box::new(SpaceLimitedWrite { inner, space: self.space.clone() })))
     }
     fn atomic_read(&self, path: &std::path::Path) -> Result<Vec<u8>, tantivy::directory::error::OpenReadError> {
         self.inner.atomic_read(path)
@@ -104,6 +152,7 @@ impl tantivy::Directory for FailingDirectory {
         if path == std::path::Path::new("meta.json") && self.fail_meta.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Access is denied (test)"));
         }
+        Self::take_space(&self.space, data.len())?;
         self.inner.atomic_write(path, data)
     }
     fn sync_directory(&self) -> std::io::Result<()> {

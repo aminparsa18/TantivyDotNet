@@ -23,6 +23,21 @@ public enum TantivyErrorCode
     /// or read it with the release that wrote it.
     /// </summary>
     IncompatibleIndex = 8,
+    /// <summary>
+    /// The index's files are damaged: a file is cut short, garbled or missing, or <c>meta.json</c>
+    /// can't be read. This comes from the storage or from something other than this library
+    /// changing the files, not from a crash: a killed process leaves the last commit intact.
+    /// <see cref="SearchIndex.VerifyIntegrity"/> lists the damaged files. Restore the index from a
+    /// backup or rebuild it from the source data.
+    /// </summary>
+    Corrupted = 9,
+    /// <summary>
+    /// The disk holding the index is full, or the user's disk quota is used up. A commit or merge
+    /// that fails this way changes nothing: the index stays at its last commit, and a failed
+    /// commit rolls the writer back to it (see <see cref="IndexWriter.Commit"/>). Free some space
+    /// and add the documents again.
+    /// </summary>
+    DiskFull = 10,
 }
 
 /// <summary>An error reported by the native Tantivy engine.</summary>
