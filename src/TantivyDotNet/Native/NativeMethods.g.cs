@@ -131,10 +131,11 @@ namespace TantivyDotNet.Native
 
         /// <summary>
         ///  Merges the committed segments down to at most `max_segments`, also rewriting segments with
-        ///  deleted documents (see `merging::force_merge`). Blocks until done.
+        ///  deleted documents (see `merging::force_merge`). Blocks until done, or until `cancel` (nullable)
+        ///  is set, checked before each merge.
         /// </summary>
         [DllImport(__DllName, EntryPoint = "tdn_writer_force_merge", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern int tdn_writer_force_merge(TdnWriter* writer, uint max_segments, TdnString* err);
+        internal static extern int tdn_writer_force_merge(TdnWriter* writer, uint max_segments, uint* cancel, TdnString* err);
 
         /// <summary>
         ///  Deletes index files no longer used by the index or an open searcher; returns
@@ -173,10 +174,11 @@ namespace TantivyDotNet.Native
         internal static extern ulong tdn_searcher_num_docs(TdnSearcher* searcher);
 
         /// <summary>
-        ///  Runs a search described by request JSON and returns result JSON (see `search`).
+        ///  Runs a search described by request JSON and returns result JSON (see `search`). Stops early
+        ///  once `cancel` (nullable) is set, checked before each segment and each hit's document.
         /// </summary>
         [DllImport(__DllName, EntryPoint = "tdn_searcher_search", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern int tdn_searcher_search(TdnSearcher* searcher, byte* request_ptr, nuint request_len, TdnString* @out, TdnString* err);
+        internal static extern int tdn_searcher_search(TdnSearcher* searcher, byte* request_ptr, nuint request_len, uint* cancel, TdnString* @out, TdnString* err);
 
         /// <summary>
         ///  Explains the score of the document at `[segment_ord, doc_id]` (a hit's `addr`) for a query

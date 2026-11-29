@@ -4,6 +4,10 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Cancellation: `Searcher.Search(Query, SearchOptions, CancellationToken)`, `Searcher.Search(string, SearchOptions, CancellationToken)`, `Searcher.Count(Query, CancellationToken)` and `IndexWriter.ForceMerge(int, CancellationToken)`. A canceled token makes the call throw `OperationCanceledException`. The native code checks it before each segment and each loaded hit of a search, and before each merge of a forced merge; work already started at that point finishes first. `Commit()` has no cancelable overload, because stopping a commit halfway isn't safe. The thread-safety guide has a new section on cancellation.
+
 ## [1.0.0-rc.3] - 2026-11-29
 
 ### Added

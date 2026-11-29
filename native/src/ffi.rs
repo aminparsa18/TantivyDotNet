@@ -23,6 +23,9 @@ pub mod status {
     pub const INCOMPATIBLE_INDEX: i32 = 8;
     pub const CORRUPTED: i32 = 9;
     pub const DISK_FULL: i32 = 10;
+    /// The caller cancelled the call through its cancellation flag (see `cancel`). Not in
+    /// `TantivyErrorCode`: .NET throws `OperationCanceledException` for it.
+    pub const CANCELLED: i32 = 11;
 }
 
 #[derive(Debug)]
@@ -59,6 +62,9 @@ impl FfiError {
 
 impl From<TantivyError> for FfiError {
     fn from(e: TantivyError) -> Self {
+        if crate::cancel::is_cancelled(&e) {
+            return crate::cancel::error();
+        }
         // An index (segment) format this Tantivy can't read: Tantivy's own message tells Rust users
         // to change their tantivy dependency, which a .NET user can't act on.
         if let TantivyError::IncompatibleIndex(inc)

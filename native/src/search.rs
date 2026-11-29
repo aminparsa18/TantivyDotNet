@@ -19,6 +19,7 @@ use tantivy::schema::{Field, OwnedValue, Schema, Value};
 use tantivy::{DocAddress, Index, Searcher, TantivyDocument};
 
 use crate::aggregations;
+use crate::cancel::Cancel;
 use crate::facets::{self, FacetRequest, FacetResultJson};
 use crate::ffi::{status, FfiError, FfiResult};
 use crate::query_spec::{self, QuerySpec};
@@ -76,6 +77,13 @@ struct HitJson<'a> {
 }
 
 pub fn run(searcher: &Searcher, index: &Index, request_json: &str) -> FfiResult<String> {
+    run_cancellable(searcher, index, request_json, Cancel::NONE)
+}
+
+/// [`run`], stopping with `status::CANCELLED` once `cancel` is requested: checked before each
+/// segment of each collector pass, and before loading each hit's document.
+pub fn run_cancellable(searcher: &Searcher, index: &Index, request_json: &str, cancel: Cancel) -> FfiResult<String> {
+    cancel.check()?;
     let request: SearchRequest = serde_json::from_str(request_json)
         .map_err(|e| FfiError::invalid(format!("invalid search request JSON: {e}")))?;
     let schema = index.schema();
@@ -106,7 +114,7 @@ pub fn run(searcher: &Searcher, index: &Index, request_json: &str) -> FfiResult<
 
     let (count, top, facets, aggregations) = if request.facets.is_none() && request.aggregations.is_none() {
         // The common case: just the count and a page of hits, with static collectors.
-        let (count, top) = count_and_top(searcher, &request.query, query.as_ref(), top_plan)?;
+        let (count, top) = count_and_top(searcher, &request.query, query.as_ref(), top_plan, cancel)?;
         (count, top, None, None)
     } else {
         let mut collectors = MultiCollector::new();
@@ -120,7 +128,7 @@ pub fn run(searcher: &Searcher, index: &Index, request_json: &str) -> FfiResult<
             Some(a) => Some(aggregations::add(a, searcher, index, &mut collectors)?),
             None => None,
         };
-        let mut fruits = searcher.search(&query, &collectors)?;
+        let mut fruits = searcher.search(&query, &cancel.wrap(&collectors))?;
         let count = count_handle.extract(&mut fruits);
         let top = top_handle.map(|h| sorting::extract(h, &mut fruits)).unwrap_or_default();
         let facets = request.facets.is_some().then(|| facets::collect(facet_plans, &mut fruits));
@@ -135,6 +143,7 @@ pub fn run(searcher: &Searcher, index: &Index, request_json: &str) -> FfiResult<
     let hits = top
         .into_iter()
         .map(|(score, sort, address)| {
+            cancel.check()?;
             let addr = [address.segment_ord, address.doc_id];
             let only = only_fields.as_ref();
             if skip_docs {
@@ -165,12 +174,13 @@ fn count_and_top(
     spec: &QuerySpec,
     query: &dyn Query,
     plan: Option<sorting::TopPlan>,
+    cancel: Cancel,
 ) -> FfiResult<(usize, Vec<sorting::TopHit>)> {
     match plan {
-        None => Ok((searcher.search(query, &Count)?, Vec::new())),
+        None => Ok((searcher.search(query, &cancel.wrap(&Count))?, Vec::new())),
         Some(plan) => {
             let separate_count = matches!(spec, QuerySpec::Term { .. } | QuerySpec::All);
-            Ok(plan.search_with_count(searcher, query, separate_count)?)
+            Ok(plan.search_with_count(searcher, query, separate_count, cancel)?)
         }
     }
 }

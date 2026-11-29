@@ -23,6 +23,7 @@ use tantivy::query::Query;
 use tantivy::schema::{FieldType, Schema};
 use tantivy::{DateTime, DocAddress, DocId, Score, Searcher, SegmentOrdinal, SegmentReader, TantivyError};
 
+use crate::cancel::Cancel;
 use crate::ffi::{FfiError, FfiResult};
 
 #[derive(Deserialize)]
@@ -138,32 +139,34 @@ impl TopPlan {
         searcher: &Searcher,
         query: &dyn Query,
         separate_count: bool,
+        cancel: Cancel,
     ) -> tantivy::Result<(usize, Vec<TopHit>)> {
         fn run<C: Collector>(
             searcher: &Searcher,
             query: &dyn Query,
             top: C,
             separate_count: bool,
+            cancel: Cancel,
         ) -> tantivy::Result<(usize, C::Fruit)> {
             if separate_count {
-                Ok((searcher.search(query, &Count)?, searcher.search(query, &top)?))
+                Ok((searcher.search(query, &cancel.wrap(&Count))?, searcher.search(query, &cancel.wrap(&top))?))
             } else {
-                searcher.search(query, &(Count, top))
+                searcher.search(query, &cancel.wrap(&(Count, top)))
             }
         }
         Ok(match self {
             TopPlan::Score { limit, offset } => {
                 let top = TopDocs::with_limit(limit).and_offset(offset).order_by_score();
-                let (count, fruit) = run(searcher, query, top, separate_count)?;
+                let (count, fruit) = run(searcher, query, top, separate_count, cancel)?;
                 (count, score_hits(fruit))
             }
             TopPlan::Fast(c) => {
-                let (count, fruit) = run(searcher, query, c, separate_count)?;
+                let (count, fruit) = run(searcher, query, c, separate_count, cancel)?;
                 (count, sorted_hits(fruit, false))
             }
             TopPlan::Sorted(c) => {
                 let scored = c.requires_scoring();
-                let (count, fruit) = run(searcher, query, c, separate_count)?;
+                let (count, fruit) = run(searcher, query, c, separate_count, cancel)?;
                 (count, sorted_hits(fruit, scored))
             }
         })

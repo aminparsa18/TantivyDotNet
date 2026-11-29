@@ -6,6 +6,8 @@
 //!   Rust-allocated UTF-8 message is written to the `err` out-parameter and must be released with
 //!   `tdn_string_free`. No panic crosses the boundary.
 //! - Strings are UTF-8 pointer + length in both directions; nothing is null-terminated.
+//! - Long-running exports take a nullable `cancel: *const u32` the caller sets to non-zero to stop
+//!   them early; they then return `status::CANCELLED` (see `cancel`).
 //! - Objects are opaque handles (`Box::into_raw`) released with the matching `tdn_*_free`.
 //!   Free functions accept null.
 //!
@@ -17,6 +19,7 @@
 
 mod aggregations;
 mod analyzers;
+mod cancel;
 mod committing;
 mod directory;
 mod documents;
@@ -46,7 +49,7 @@ use tantivy::{DocAddress, Index, IndexReader, IndexWriter, ReloadPolicy, Searche
 use ffi::{guard, handle, str_arg, write_out, FfiError, FfiResult};
 
 /// Bumped whenever the exported C ABI changes; the managed side checks it on load.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// A Rust-owned UTF-8 buffer handed to the caller. Release with `tdn_string_free`.
 #[repr(C)]
@@ -409,18 +412,21 @@ pub unsafe extern "C" fn tdn_writer_rollback(writer: *const TdnWriter, err: *mut
 }
 
 /// Merges the committed segments down to at most `max_segments`, also rewriting segments with
-/// deleted documents (see `merging::force_merge`). Blocks until done.
+/// deleted documents (see `merging::force_merge`). Blocks until done, or until `cancel` (nullable)
+/// is set, checked before each merge.
 #[no_mangle]
 pub unsafe extern "C" fn tdn_writer_force_merge(
     writer: *const TdnWriter,
     max_segments: u32,
+    cancel: *const u32,
     err: *mut TdnString,
 ) -> i32 {
     guard(err, || {
         let w = handle(writer, "writer")?;
+        let cancel = cancel::Cancel::from_ptr(cancel);
         let mut writer = w.lock()?;
         integrity::diagnose(&w.index, || {
-            merging::force_merge(&mut writer, &w.index, &w.merge_policy, max_segments as usize)
+            merging::force_merge(&mut writer, &w.index, &w.merge_policy, max_segments as usize, cancel)
         })
     })
 }
@@ -488,19 +494,22 @@ pub unsafe extern "C" fn tdn_searcher_num_docs(searcher: *const TdnSearcher) -> 
     searcher.as_ref().map_or(0, |s| s.searcher.num_docs())
 }
 
-/// Runs a search described by request JSON and returns result JSON (see `search`).
+/// Runs a search described by request JSON and returns result JSON (see `search`). Stops early
+/// once `cancel` (nullable) is set, checked before each segment and each hit's document.
 #[no_mangle]
 pub unsafe extern "C" fn tdn_searcher_search(
     searcher: *const TdnSearcher,
     request_ptr: *const u8,
     request_len: usize,
+    cancel: *const u32,
     out: *mut TdnString,
     err: *mut TdnString,
 ) -> i32 {
     guard(err, || {
         let s = handle(searcher, "searcher")?;
         let request = str_arg(request_ptr, request_len, "search request")?;
-        let json = integrity::diagnose(&s.index, || search::run(&s.searcher, &s.index, request))?;
+        let cancel = cancel::Cancel::from_ptr(cancel);
+        let json = integrity::diagnose(&s.index, || search::run_cancellable(&s.searcher, &s.index, request, cancel))?;
         write_out(out, TdnString::from_string(json), "result")
     })
 }
@@ -672,7 +681,10 @@ mod abi_tests {
             assert_eq!(tdn_searcher_num_docs(searcher), 1);
             let request = r#"{"query":{"type":"parse","text":"wörld"}}"#;
             let mut out = empty();
-            assert_eq!(tdn_searcher_search(searcher, request.as_ptr(), request.len(), &mut out, &mut err), 0);
+            assert_eq!(
+                tdn_searcher_search(searcher, request.as_ptr(), request.len(), std::ptr::null(), &mut out, &mut err),
+                0
+            );
             let result: serde_json::Value = serde_json::from_str(&take(out)).unwrap();
             assert_eq!(result["count"], 1);
             assert_eq!(result["hits"][0]["doc"]["t"][0], "hello wörld");
@@ -714,7 +726,7 @@ mod abi_tests {
             let mut err = empty();
             let mut out = empty();
             assert_eq!(
-                tdn_searcher_search(std::ptr::null(), std::ptr::null(), 0, &mut out, &mut err),
+                tdn_searcher_search(std::ptr::null(), std::ptr::null(), 0, std::ptr::null(), &mut out, &mut err),
                 status::INVALID_ARGUMENT
             );
             assert!(take(err).contains("searcher handle is null"));
@@ -734,6 +746,45 @@ mod abi_tests {
             tdn_searcher_free(std::ptr::null_mut());
             tdn_reader_free(std::ptr::null_mut());
             tdn_string_free(empty());
+        }
+    }
+
+    #[test]
+    fn a_set_cancel_flag_stops_search_and_force_merge() {
+        unsafe {
+            let index = ram_index();
+            let (mut writer, mut err) = (std::ptr::null_mut(), empty());
+            assert_eq!(tdn_index_writer(index, 15_000_000, 1, 0, std::ptr::null(), 0, &mut writer, &mut err), 0);
+            for _ in 0..2 {
+                let doc = r#"{"t":"a"}"#;
+                assert_eq!(tdn_writer_add_json(writer, doc.as_ptr(), doc.len(), &mut err), 0);
+                assert_eq!(tdn_writer_commit(writer, &mut err), 0);
+            }
+            let mut searcher = std::ptr::null_mut();
+            assert_eq!(tdn_index_searcher(index, &mut searcher, &mut err), 0);
+            let request = r#"{"query":{"type":"all"}}"#;
+
+            let unset = 0u32;
+            let mut out = empty();
+            assert_eq!(tdn_searcher_search(searcher, request.as_ptr(), request.len(), &unset, &mut out, &mut err), 0);
+            tdn_string_free(out);
+
+            let set = 1u32;
+            let mut out = empty();
+            let code = tdn_searcher_search(searcher, request.as_ptr(), request.len(), &set, &mut out, &mut err);
+            assert_eq!(code, status::CANCELLED);
+            assert!(out.ptr.is_null(), "no result on cancellation");
+            assert!(take(err).contains("cancelled"));
+
+            let mut err = empty();
+            assert_eq!(tdn_writer_force_merge(writer, 1, &set, &mut err), status::CANCELLED);
+            tdn_string_free(err);
+            let mut err = empty();
+            assert_eq!(tdn_writer_force_merge(writer, 1, &unset, &mut err), 0);
+
+            tdn_searcher_free(searcher);
+            tdn_writer_free(writer);
+            tdn_index_free(index);
         }
     }
 

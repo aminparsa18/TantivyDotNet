@@ -214,12 +214,39 @@ public sealed unsafe class IndexWriter : IDisposable
     /// merge publishes nothing, and merges that finished before it are kept. Uncommitted changes stay
     /// pending.
     /// </exception>
-    public void ForceMerge(int maxSegments = 1)
+    public void ForceMerge(int maxSegments = 1) => ForceMerge(maxSegments, CancellationToken.None);
+
+    /// <summary>
+    /// Merges the committed segments as <see cref="ForceMerge(int)"/> does, and stops early if
+    /// <paramref name="cancellationToken"/> is canceled.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A forced merge is a series of merges, each combining several segments into one. The token is
+    /// checked before each of them: a merge that has started runs to its end, because Tantivy can't
+    /// interrupt one. Merging many segments down to one is often a single merge, so canceling it
+    /// takes effect only before it starts; rewriting segments with deleted documents is one merge
+    /// per segment.
+    /// </para>
+    /// <para>
+    /// When canceled, the merges that finished are kept, and the index is as valid as after any
+    /// merge: no document is lost or changed. Background merges are resumed as after a forced merge
+    /// that completes. Unlike <see cref="Commit"/>, which has no cancelable overload, stopping here
+    /// is safe at any of these points.
+    /// </para>
+    /// </remarks>
+    /// <param name="maxSegments">The number of segments to merge down to.</param>
+    /// <param name="cancellationToken">Stops the forced merge, before its next merge, when canceled.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled.</exception>
+    /// <exception cref="TantivyException">See <see cref="ForceMerge(int)"/>.</exception>
+    public void ForceMerge(int maxSegments, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSegments);
         using var lease = _handle.Lease();
         TdnString err;
-        Ffi.Check(NativeMethods.tdn_writer_force_merge(Ptr(lease), (uint)maxSegments, &err), err);
+        uint cancelled = 0;
+        using var cancel = Ffi.Cancellable(cancellationToken, &cancelled);
+        Ffi.Check(NativeMethods.tdn_writer_force_merge(Ptr(lease), (uint)maxSegments, cancel.Pointer, &err), err, cancellationToken);
     }
 
     /// <summary>
