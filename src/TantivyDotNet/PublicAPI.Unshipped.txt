@@ -1,4 +1,12 @@
 #nullable enable
+TantivyDotNet.IndexWriter.AddDocuments(System.Collections.Generic.IEnumerable<object!>! documents) -> long
+TantivyDotNet.IndexWriter.AddDocuments(System.Collections.Generic.IEnumerable<string!>! documents) -> long
+TantivyDotNet.IndexWriter.AddDocuments<T>(System.Collections.Generic.IEnumerable<T>! documents, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>! typeInfo) -> long
+TantivyDotNet.IndexWriter.AddDocumentsAsync(System.Collections.Generic.IAsyncEnumerable<object!>! documents, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+TantivyDotNet.IndexWriter.AddDocumentsAsync(System.Collections.Generic.IAsyncEnumerable<string!>! documents, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+TantivyDotNet.IndexWriter.AddDocumentsAsync<T>(System.Collections.Generic.IAsyncEnumerable<T>! documents, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
+TantivyDotNet.IndexWriter.AddDocumentsFromNdjson(System.IO.Stream! utf8Ndjson) -> long
+TantivyDotNet.IndexWriter.AddDocumentsFromNdjsonAsync(System.IO.Stream! utf8Ndjson, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<long>!
 TantivyDotNet.IndexWriter.ForceMerge(int maxSegments, System.Threading.CancellationToken cancellationToken) -> void
 TantivyDotNet.Searcher.Count(TantivyDotNet.Query! query, System.Threading.CancellationToken cancellationToken) -> long
 TantivyDotNet.Searcher.Search(TantivyDotNet.Query! query, TantivyDotNet.SearchOptions! options, System.Threading.CancellationToken cancellationToken) -> TantivyDotNet.SearchResults!

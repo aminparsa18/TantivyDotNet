@@ -87,7 +87,7 @@ An index on disk always opens at its latest commit. Tantivy writes a commit's fi
 
 ### When the disk fills up
 
-Indexing threads write segment files while documents are added, not only on commit, and a merge needs room for the merged segment: up to the size of the segments it merges. So a full disk can surface in `AddDocument`, `UpdateDocument`, `Commit` or `ForceMerge`. Each throws `TantivyException` with `Code == TantivyErrorCode.DiskFull` (also used for a used-up disk quota):
+Indexing threads write segment files while documents are added, not only on commit, and a merge needs room for the merged segment: up to the size of the segments it merges. So a full disk can surface in `AddDocument` (and the `AddDocuments` batch methods), `UpdateDocument`, `Commit` or `ForceMerge`. Each throws `TantivyException` with `Code == TantivyErrorCode.DiskFull` (also used for a used-up disk quota):
 
 - An add, update or commit that fails rolls the writer back to the last commit, as `Rollback()` does. The writer stays usable: free some space, then add the documents since the last commit again.
 - A merge that fails changes nothing. The index keeps its segments until there's room to merge them.
@@ -97,7 +97,7 @@ try
 {
     foreach (var batch in batches)
     {
-        foreach (var doc in batch) writer.AddDocument(doc, MyJsonContext.Default.Book);
+        writer.AddDocuments(batch, MyJsonContext.Default.Book);
         writer.Commit();
         MarkCommitted(batch); // in your own store: where to resume
     }

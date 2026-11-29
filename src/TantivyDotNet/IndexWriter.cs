@@ -31,7 +31,7 @@ namespace TantivyDotNet;
 /// documents since the last commit again.
 /// </para>
 /// </remarks>
-public sealed unsafe class IndexWriter : IDisposable
+public sealed unsafe partial class IndexWriter : IDisposable
 {
     private readonly WriterHandle _handle;
 
