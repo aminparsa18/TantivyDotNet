@@ -144,7 +144,15 @@ public static class Engines
             if (docs.Count > 0) writer.AddDocumentsConcurrent(docs);
         }
         writer.Commit();
+        // LeanCorpus schedules background merges only after a commit, and its Dispose cancels running
+        // merges (Lucene.NET's and Tantivy's wait for them). Committing once and disposing would leave
+        // the index unmerged: 44 segments on this corpus. ForceMerge waits for the background merges,
+        // merges down to the segment count the other two engines reach on their own, and commits.
+        writer.ForceMerge(LeanCorpusMergedSegments);
     }
+
+    /// <summary>The segment count Lucene.NET and Tantivy reach on this corpus by themselves.</summary>
+    public const int LeanCorpusMergedSegments = 4;
 
     private static LeanDocument ToLeanDocument(Article a)
     {

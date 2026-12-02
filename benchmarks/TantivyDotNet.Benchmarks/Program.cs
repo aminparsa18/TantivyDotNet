@@ -27,9 +27,12 @@ switch (args.FirstOrDefault())
         return 0;
 
     case "chart":
-        // chart: redraw summary.svg from the committed results.json (no benchmark run needed).
-        File.WriteAllText(Report.ChartSvg, Report.RenderSvg(Report.Load()));
-        Console.WriteLine($"Wrote {Report.ChartSvg}");
+        // chart [results.json] [summary.svg]: redraw the chart from the committed results.json (no
+        // benchmark run needed), or from/to other files, e.g. to check the layout.
+        var chartIn = args.Length > 1 ? args[1] : Report.ResultsJson;
+        var chartOut = args.Length > 2 ? args[2] : Report.ChartSvg;
+        File.WriteAllText(chartOut, Report.RenderSvg(Report.Load(chartIn)));
+        Console.WriteLine($"Wrote {chartOut}");
         return 0;
 
     case "compare":
@@ -77,13 +80,39 @@ namespace TantivyDotNet.Benchmarks
                 .Where(f => f.Contains('.') && f.Length > 32 && !f.StartsWith('.')).Select(f => f[..f.IndexOf('.')]).Distinct().Count();
             var luceneSegments = Directory.EnumerateFiles(lucene, "*.si").Count();
 
+            var (leanBytes, leanSegments) = LeanCorpusLiveFiles(lean);
             return new SizeReport(articles.Count, rawBytes,
             [
                 new("Lucene.NET", Corpus.DirectorySize(lucene), luceneSegments),
                 new("TantivyDotNet", Corpus.DirectorySize(tantivy), tantivySegments),
-                // LeanCorpus names segment files <segment>.<ext> with a .seg descriptor per segment.
-                new("LeanCorpus", Corpus.DirectorySize(lean), Directory.EnumerateFiles(lean, "*.seg").Count()),
+                new("LeanCorpus", leanBytes, leanSegments),
             ]);
+        }
+
+        /// <summary>
+        /// The size and segment count of LeanCorpus's latest commit. It deletes the files of merged-away
+        /// segments only when a writer is next opened, so the directory still holds them after a build;
+        /// they aren't part of the index. Its commit file, segments_N, is JSON (plus a checksum line)
+        /// listing the live segments, whose files are named &lt;segment&gt;.&lt;ext&gt;.
+        /// </summary>
+        private static (long Bytes, int Segments) LeanCorpusLiveFiles(string dir)
+        {
+            static long Generation(string path) => long.Parse(Path.GetFileName(path).Split('_')[1].Split('.')[0]);
+            var commit = Directory.GetFiles(dir, "segments_*").MaxBy(Generation)
+                ?? throw new InvalidDataException($"No LeanCorpus commit in {dir}.");
+            var json = File.ReadAllText(commit).TrimStart('\uFEFF');
+            var crc = json.IndexOf("\n#crc32", StringComparison.Ordinal);
+            if (crc >= 0) json = json[..crc];
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var segments = doc.RootElement.GetProperty("Segments").EnumerateArray().Select(s => s.GetString()!).ToList();
+            var generation = Generation(commit);
+            var live = Directory.EnumerateFiles(dir).Where(f =>
+            {
+                var name = Path.GetFileName(f);
+                return f == commit || name == $"stats_{generation}.json"
+                    || segments.Any(s => name.StartsWith(s + ".", StringComparison.Ordinal) || name.StartsWith(s + "_", StringComparison.Ordinal));
+            });
+            return (live.Sum(f => new FileInfo(f).Length), segments.Count);
         }
 
         public static void Print(SizeReport sizes)

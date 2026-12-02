@@ -2,7 +2,7 @@
 
 An idiomatic .NET binding for [Tantivy](https://github.com/quickwit-oss/tantivy), the fast full-text search engine library written in Rust (think Lucene). The goal is a NuGet package that gives you embedded full-text search in .NET without needing to know that Rust is involved.
 
-![Benchmark results: TantivyDotNet indexes 2-3× faster than Lucene.NET and answers term, AND, OR and sorted queries 4-7× faster; phrase queries are 4% slower, and the index is 4% larger.](https://raw.githubusercontent.com/aminparsa18/TantivyDotNet/main/benchmarks/results/summary.svg)
+![Benchmark results: TantivyDotNet indexes 2.3-2.9× faster than Lucene.NET and answers term, AND, OR and sorted queries 4-8× faster; phrase queries are 6% slower, and the index is 4% larger. LeanCorpus 4.0.2 is faster than Lucene.NET on term, AND and OR queries but slower to index (1.4-2.8×) and on phrase queries, and its index is 28% larger.](https://raw.githubusercontent.com/aminparsa18/TantivyDotNet/main/benchmarks/results/summary.svg)
 
 What was measured, and how, is under [Performance](#performance).
 
@@ -192,13 +192,15 @@ With `RefreshOnCommit`, a commit shows up shortly after `Commit()` returns (Tant
 
 ## Performance
 
-Compared with [Lucene.NET](https://lucenenet.apache.org/) 4.8.0-beta00018 on 215,778 English Wikipedia articles: title plus lead section, 171 MiB of text. Both engines index the same fields (id, title and body stored, plus a numeric column for sorting) and give each writer the same 256 MB indexing buffer. Neither uses stemming or stop words. The results are in the chart at the top of this page.
+Compared with [Lucene.NET](https://lucenenet.apache.org/) 4.8.0-beta00018 and [LeanCorpus](https://github.com/jordansrowles/LeanCorpus) 4.0.2 on 215,778 English Wikipedia articles: title plus lead section, 171 MiB of text. All three engines index the same fields (id, title and body stored, plus a numeric column for sorting) and give each writer the same 256 MB indexing buffer. None uses stemming or stop words. The results are in the chart at the top of this page.
 
 Measured with BenchmarkDotNet 0.15.8 on .NET 10, macOS 26, Intel Core i5-1038NG7 (4 cores / 8 threads), from an SSD. The exact figures are in [benchmarks/results/results.json](benchmarks/results/results.json). Some notes on what this measures:
 
+- LeanCorpus uses its `StandardAnalyser` with stop words off (it removes 33 English ones by default) and otherwise its defaults, including durable commits. With several threads it indexes through `AddDocumentsConcurrent` with `IndexingConcurrency = 4`, fed from one thread. It schedules background merges only after a commit, and its `Dispose()` cancels running merges where the other two wait for theirs, so the benchmark calls `ForceMerge(4)` after the commit: that merges to 4 segments, the count the other two reach on their own, and its time counts toward LeanCorpus's indexing time. Without it the index would stay at 44 segments.
 - Indexing starts from articles already in memory as .NET objects, so building each engine's documents is included: serializing to JSON for TantivyDotNet, filling reused `Field` objects for Lucene. With N threads, Tantivy gets N indexing threads fed from one caller thread, while Lucene gets N threads calling `AddDocument`. Closing the writer waits for background merges in both engines.
-- Queries run single-threaded against an open searcher, using queries built in code. TantivyDotNet's figure includes the cost of crossing the native boundary (the request and results travel as JSON). Allocation figures (17 KB vs 62 KB per term query, for example) count managed memory only; Tantivy's native allocations aren't included.
+- Queries run single-threaded against an open searcher, using queries built in code. TantivyDotNet's figure includes the cost of crossing the native boundary (the request and results travel as JSON). Allocation figures (17 KB vs 62 KB per term query against Lucene.NET, for example) count managed memory only; Tantivy's native allocations aren't included.
 - Match counts differ slightly because the tokenizers differ. Lucene keeps `science's` and `States.The` as single tokens; Tantivy's default tokenizer splits them at the punctuation. Tantivy's matches are a superset of Lucene's in every query: 1 extra for each term query, 22 extra for the phrase.
+- LeanCorpus finds the same articles as TantivyDotNet on every query. Indexing, it takes 1.4× as long as Lucene.NET with 1 thread and 2.8× with 4 threads, so 4 threads are no faster than 1 in this benchmark (the cause isn't established). Its queries are 3.1× faster than Lucene.NET's on term and AND, 1.7× on OR, but 1.6× slower on phrase and 6% slower on the sorted query, which also allocates about 1.3 MB per query (Lucene.NET: 142 KB). Its index is 28% larger than Lucene.NET's. TantivyDotNet is faster than LeanCorpus on every query, by 1.5× to 8× (1.5× on the phrase).
 - Lucene is a little faster only on phrase queries. The time is spent in Tantivy's phrase matching: called directly from Rust, Tantivy takes about as long for this query, and the binding adds almost nothing (see [where the time goes](benchmarks/README.md#where-the-time-goes-native-harnesses)).
 
 To run it yourself, see [benchmarks/README.md](benchmarks/README.md).
@@ -216,7 +218,7 @@ src/TantivyDotNet/          the .NET library: internal generated P/Invokes plus 
 tests/TantivyDotNet.Tests/  xUnit v3 tests
 tests/TantivyDotNet.AotSmoke/  NativeAOT console app that exercises the package end to end
 tests/TantivyDotNet.CompatFixture/  writes the index a released version produces, for the compatibility tests
-benchmarks/                 BenchmarkDotNet comparison with Lucene.NET
+benchmarks/                 BenchmarkDotNet comparison with Lucene.NET and LeanCorpus
 samples/WikiSearch/         sample web app
 .github/workflows/ci.yml    native build per RID -> one package -> tests + AOT app on every platform
 ```

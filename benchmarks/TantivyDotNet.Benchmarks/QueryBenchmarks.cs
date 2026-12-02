@@ -208,8 +208,8 @@ public static class SharedIndexes
         var lean = Path.Combine(root, "leancorpus");
         var stamp = Path.Combine(root, "corpus.stamp");
         var corpus = new FileInfo(Corpus.FilePath);
-        // The "+leancorpus" suffix rebuilds indexes made before LeanCorpus was added.
-        var expected = $"{corpus.FullName}|{corpus.Length}|{corpus.LastWriteTimeUtc:O}|+leancorpus";
+        // The LeanCorpus suffix rebuilds the indexes when its version or merge recipe changes.
+        var expected = $"{corpus.FullName}|{corpus.Length}|{corpus.LastWriteTimeUtc:O}|+leancorpus-{LeanCorpusVersion}-merged{Engines.LeanCorpusMergedSegments}";
         if (File.Exists(stamp) && File.ReadAllText(stamp) == expected)
             return (tantivy, lucene, lean);
 
@@ -222,4 +222,8 @@ public static class SharedIndexes
         File.WriteAllText(stamp, expected);
         return (tantivy, lucene, lean);
     }
+
+    /// <summary>The LeanCorpus package version in use, e.g. "4.0.2".</summary>
+    public static string LeanCorpusVersion { get; } =
+        typeof(LeanIndexSearcher).Assembly.GetName().Version?.ToString(3) ?? "unknown";
 }

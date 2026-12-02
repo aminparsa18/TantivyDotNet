@@ -1,8 +1,10 @@
 # Benchmarks
 
-TantivyDotNet compared with Lucene.NET 4.8 and [LeanCorpus](https://github.com/jordansrowles/LeanCorpus) 4.0 on the same corpus. The results and what they measure are in the [main README](../README.md#performance).
+TantivyDotNet compared with Lucene.NET 4.8 and [LeanCorpus](https://github.com/jordansrowles/LeanCorpus) 4.0.2 on the same corpus. The results and what they measure are in the [main README](../README.md#performance).
 
-LeanCorpus uses the same 256 MB indexing buffer, its `StandardAnalyser` with stop words off (on by default), and otherwise its defaults: durable commits, no query result cache, no Block-Max WAND. With 4 threads it indexes through `AddDocumentsConcurrent` with `IndexingConcurrency = 4`, fed from one thread. It isn't in the published chart or `results.json` yet; `export` reports only Lucene.NET and TantivyDotNet.
+LeanCorpus uses the same 256 MB indexing buffer, its `StandardAnalyser` with stop words off (on by default), and otherwise its defaults: durable commits, no query result cache, no Block-Max WAND. With 4 threads it indexes through `AddDocumentsConcurrent` with `IndexingConcurrency = 4`, fed from one thread.
+
+After its commit, the LeanCorpus build calls `ForceMerge(4)`. LeanCorpus schedules background merges only after a commit, and its `Dispose()` cancels running merges, where Lucene.NET and Tantivy wait for theirs. A build that commits once and disposes would leave it unmerged (44 segments on this corpus, against 4 for the other two). `ForceMerge` waits for the background merges, merges down to 4 segments (the count the other two reach on their own) and commits. Its time counts toward LeanCorpus's indexing time, as the other engines' merges count toward theirs. 4.0.2 is the first version that can merge this corpus ([LeanCorpus#139](https://github.com/jordansrowles/LeanCorpus/issues/139)). LeanCorpus deletes the files of merged-away segments only when a writer is next opened, so `size` counts only the files of its latest commit.
 
 ## Corpus
 
@@ -49,6 +51,7 @@ BenchmarkDotNet writes its reports, including a JSON export, to `artifacts/Bench
 ```sh
 dotnet run -c Release --project benchmarks/TantivyDotNet.Benchmarks -- export   # results.json + summary.svg
 dotnet run -c Release --project benchmarks/TantivyDotNet.Benchmarks -- chart    # redraw summary.svg from results.json only
+dotnet run -c Release --project benchmarks/TantivyDotNet.Benchmarks -- chart in.json out.svg  # draw another file, e.g. to check the layout
 ```
 
 `export` reads the newest JSON report of each benchmark class, measures the shared indexes' size, and writes [results/results.json](results/results.json) and [results/summary.svg](results/summary.svg). The chart draws each measurement relative to Lucene.NET, with the absolute values at the bar ends. It's a self-contained SVG with a light and a dark variant (chosen by the viewer's color scheme). The README links it by absolute URL because the README is also the NuGet package's readme, so a changed chart shows up on nuget.org only after it's pushed to `main`.

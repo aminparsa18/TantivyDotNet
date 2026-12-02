@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-22",
+  "date": "2026-12-02",
   "machine": "Intel Core i5-1038NG7 CPU 2.00GHz",
   "os": "macOS Tahoe 26.5.2 (25F84)",
   "runtime": ".NET 10.0.0",
@@ -13,14 +13,16 @@
         {
           "label": "1 thread",
           "detail": null,
-          "lucene": 15,
-          "tantivy": 7.31
+          "lucene": 18.8,
+          "tantivy": 8.25,
+          "leanCorpus": 26.4
         },
         {
           "label": "4 threads",
           "detail": null,
-          "lucene": 9.56,
-          "tantivy": 3.73
+          "lucene": 10.9,
+          "tantivy": 3.74,
+          "leanCorpus": 30.1
         }
       ]
     },
@@ -31,42 +33,52 @@
         {
           "label": "Term",
           "detail": "science",
-          "lucene": 377,
-          "tantivy": 81.7,
-          "luceneAllocatedBytes": 63408,
-          "tantivyAllocatedBytes": 17552
+          "lucene": 510,
+          "tantivy": 110,
+          "leanCorpus": 165,
+          "luceneAllocatedBytes": 63568,
+          "tantivyAllocatedBytes": 17744,
+          "leanCorpusAllocatedBytes": 41523
         },
         {
           "label": "AND",
           "detail": "american AND football",
-          "lucene": 718,
-          "tantivy": 121,
-          "luceneAllocatedBytes": 158000,
-          "tantivyAllocatedBytes": 13288
+          "lucene": 893,
+          "tantivy": 168,
+          "leanCorpus": 292,
+          "luceneAllocatedBytes": 157512,
+          "tantivyAllocatedBytes": 13448,
+          "leanCorpusAllocatedBytes": 37355
         },
         {
           "label": "OR",
           "detail": "american OR football",
-          "lucene": 1204,
-          "tantivy": 304,
-          "luceneAllocatedBytes": 597152,
-          "tantivyAllocatedBytes": 13256
+          "lucene": 1575,
+          "tantivy": 392,
+          "leanCorpus": 921,
+          "luceneAllocatedBytes": 596664,
+          "tantivyAllocatedBytes": 13448,
+          "leanCorpusAllocatedBytes": 37355
         },
         {
           "label": "Phrase",
           "detail": "\"united states\"",
-          "lucene": 3657,
-          "tantivy": 3786,
-          "luceneAllocatedBytes": 278336,
-          "tantivyAllocatedBytes": 14968
+          "lucene": 4345,
+          "tantivy": 4605,
+          "leanCorpus": 6812,
+          "luceneAllocatedBytes": 278248,
+          "tantivyAllocatedBytes": 15160,
+          "leanCorpusAllocatedBytes": 91464
         },
         {
           "label": "Term, sorted",
           "detail": "science, by a numeric field",
-          "lucene": 1511,
-          "tantivy": 224,
-          "luceneAllocatedBytes": 145096,
-          "tantivyAllocatedBytes": 38568
+          "lucene": 2052,
+          "tantivy": 270,
+          "leanCorpus": 2165,
+          "luceneAllocatedBytes": 145368,
+          "tantivyAllocatedBytes": 38760,
+          "leanCorpusAllocatedBytes": 1299284
         }
       ]
     },
@@ -78,9 +90,11 @@
           "label": "On disk",
           "detail": "171 MiB of text",
           "lucene": 185.5,
-          "tantivy": 192.4
+          "tantivy": 192.4,
+          "leanCorpus": 237.1
         }
       ]
     }
-  ]
+  ],
+  "leanCorpusVersion": "4.0.2"
 }
