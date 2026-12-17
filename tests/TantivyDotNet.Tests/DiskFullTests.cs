@@ -8,7 +8,9 @@ namespace TantivyDotNet.Tests;
 /// </summary>
 public class DiskFullTests
 {
-    private const int VolumeMegabytes = 8;
+    // NTFS keeps a large, uneven share of a tiny volume for its own metadata (MFT, log): of 8, 12 and 16 MB
+    // it leaves about 3.4, 1.2 and 5.4 MB free. 16 MB leaves room for the reserve and a first commit.
+    private static readonly int VolumeMegabytes = OperatingSystem.IsWindows() ? 16 : 8;
     private const int ReserveBytes = 2 << 20;
 
     /// <summary>A document that compresses poorly, so the volume fills in a few thousand documents.</summary>

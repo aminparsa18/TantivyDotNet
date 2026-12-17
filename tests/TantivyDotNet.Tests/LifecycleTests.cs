@@ -262,7 +262,7 @@ public class MergeTests
         var segmentPrefixes = Directory.GetFiles(dir.Path)
             .Select(Path.GetFileName)
             .Where(n => n!.Contains('.') && !n.StartsWith('.') && n != "meta.json" && !n.EndsWith(".json"))
-            .Select(n => n![..n.IndexOf('.')])
+            .Select(n => n![..n!.IndexOf('.')])
             .Distinct();
         Assert.Equal([segmentId], segmentPrefixes);
     }

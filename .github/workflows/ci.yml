@@ -344,9 +344,9 @@ jobs:
 
       - name: Test (net10.0, net11.0)
         env:
-          # DiskFullTests fill a small tmpfs (Linux, via sudo) or disk image (macOS); fail rather
-          # than skip if it can't be created. Windows has no such volume: they're skipped there.
-          TDN_REQUIRE_SMALL_VOLUME: ${{ runner.os != 'Windows' && '1' || '' }}
+          # DiskFullTests fill a small tmpfs (Linux, via sudo), disk image (macOS) or VHD (Windows,
+          # via diskpart; the runner is admin); fail rather than skip if it can't be created.
+          TDN_REQUIRE_SMALL_VOLUME: '1'
         run: |
           # PACKAGE_PROPS holds several arguments: word splitting is intended.
           # shellcheck disable=SC2086
