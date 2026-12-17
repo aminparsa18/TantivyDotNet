@@ -55,6 +55,11 @@ jobs:
         env:
           TDN_SOAK_MINUTES: ${{ inputs.minutes || '180' }}
           TDN_SOAK_REPORT: ${{ runner.temp }}/soak-${{ matrix.os }}.csv
+          # glibc keeps a heap arena per thread and holds on to freed pages; with hundreds of
+          # writers (each with its own indexing and merge threads) resident memory climbed ~900 MB
+          # over 3 hours on Linux while macOS and Windows stayed flat. Ignored on those systems.
+          MALLOC_ARENA_MAX: 2
+          MALLOC_TRIM_THRESHOLD_: 131072
         run: >
           dotnet test --project tests/TantivyDotNet.Tests -c Release -f net10.0 --
           --filter-class TantivyDotNet.Tests.SoakTests
