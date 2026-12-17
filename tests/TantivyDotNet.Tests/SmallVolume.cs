@@ -94,7 +94,15 @@ internal sealed class SmallVolume : IDisposable
                     if (left.Count == 0) break;
                     Thread.Sleep(200);
                 }
-                Diskpart($"select vdisk file=\"{_vhd}\"", "detach vdisk");
+                // The detach can fail while something still holds the volume, and Windows can keep the
+                // image open for a moment after it succeeds (the folder delete below then fails with
+                // "being used by another process"), so detach until the image file can be opened exclusively.
+                until = DateTime.UtcNow.AddSeconds(60);
+                while (!VhdReleased() && DateTime.UtcNow < until)
+                {
+                    Diskpart($"select vdisk file=\"{_vhd}\"", "detach vdisk");
+                    Thread.Sleep(500);
+                }
             }
             else if (OperatingSystem.IsMacOS())
             {
@@ -113,6 +121,20 @@ internal sealed class SmallVolume : IDisposable
             }
         }
         _root.Dispose();
+    }
+
+    /// <summary>Whether nothing has the VHD file open any more (an attached image is held open by the system).</summary>
+    private bool VhdReleased()
+    {
+        try
+        {
+            using var _ = new FileStream(_vhd, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>The files left on the volume, ignoring the system folder NTFS creates (and denies access to).</summary>
