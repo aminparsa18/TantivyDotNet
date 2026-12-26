@@ -2,10 +2,9 @@ name: Soak
 
 # Runs SoakTests for hours (TDN_SOAK_MINUTES): one index indexed, merged, searched, refreshed and
 # reopened the whole time, with memory, open index files and threads sampled and checked for
-# growth. Nightly and on demand; the regular CI skips it. The samples are uploaded as a CSV.
+# growth. On demand only (no schedule: 3 hours on three OSes, macOS billed at 10x, is too costly
+# to run nightly); the regular CI skips it. The samples are uploaded as a CSV.
 on:
-  schedule:
-    - cron: '23 1 * * *'   # nightly, 01:23 UTC
   workflow_dispatch:
     inputs:
       minutes:
