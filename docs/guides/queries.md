@@ -67,6 +67,8 @@ var results = searcher.Search(Query.Parse("mice men", parser));
 | `Query.MoreLikeThis(document)` | Documents similar to a hit's document, or to some text per field |
 | `Query.Parse(text, ...)` | Text in the query language |
 
+A regex pattern has a size limit, which also applies to all the regex clauses of a query together. Large repetitions (`{5000}`, stacked `+`) and many repeated Unicode classes such as `\w` exceed it and throw `TantivyException`.
+
 Combine and adjust them:
 
 ```csharp

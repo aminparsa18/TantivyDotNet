@@ -16,6 +16,8 @@
 use std::collections::BTreeMap;
 use std::ops::Bound;
 
+use regex_syntax::hir::{Class, Hir, HirKind};
+use regex_syntax::utf8::Utf8Sequences;
 use serde::Deserialize;
 use tantivy::columnar::NumericalValue;
 use tantivy::query::{
@@ -161,6 +163,62 @@ fn default_true() -> bool {
 /// Fuzzy distances Tantivy builds Levenshtein automata for.
 const MAX_FUZZY_DISTANCE: u8 = 2;
 
+/// Largest compiled size (see [`regex_size`]) of one regex pattern. tantivy-fst caps the program
+/// only by memory, then builds its DFA in time proportional to the program size times up to 1000
+/// states times 256 bytes, so a short pattern (`g++++++++++++++++`, `(?:a?){20000}`) could keep a
+/// thread busy for a very long time. The limit leaves room for the largest patterns it can compile
+/// anyway, such as `\w+`.
+const MAX_REGEX_SIZE: u64 = 12_000;
+
+/// Largest compiled size of all the regex patterns in one query together.
+const MAX_QUERY_REGEX_SIZE: u64 = 2 * MAX_REGEX_SIZE;
+
+/// About how many instructions tantivy-fst compiles `hir` into, computed without building them.
+/// Saturates instead of overflowing.
+fn regex_size(hir: &Hir) -> u64 {
+    match hir.kind() {
+        HirKind::Empty | HirKind::Look(_) | HirKind::Class(Class::Bytes(_)) => 1,
+        HirKind::Literal(literal) => literal.0.len() as u64,
+        // One branch per UTF-8 byte-range sequence, with a split and a jump around each.
+        HirKind::Class(Class::Unicode(class)) => class
+            .ranges()
+            .iter()
+            .flat_map(|r| Utf8Sequences::new(r.start(), r.end()))
+            .map(|sequence| sequence.as_slice().len() as u64 + 2)
+            .sum(),
+        HirKind::Capture(capture) => regex_size(&capture.sub),
+        HirKind::Concat(parts) => parts.iter().map(regex_size).fold(0, u64::saturating_add),
+        HirKind::Alternation(parts) => {
+            parts.iter().map(|p| regex_size(p).saturating_add(2)).fold(0, u64::saturating_add)
+        }
+        // The operand is copied once per required and optional repeat, so stacked `+` doubles each time.
+        HirKind::Repetition(repetition) => {
+            let sub = regex_size(&repetition.sub).max(1);
+            let min = u64::from(repetition.min);
+            match repetition.max {
+                Some(max) => sub.saturating_mul(u64::from(max)).saturating_add(u64::from(max) - min),
+                None => sub.saturating_mul(min + 1).saturating_add(2),
+            }
+        }
+    }
+}
+
+/// Rejects a pattern that would take too long to compile, and takes its size off `budget`.
+fn check_regex_size(pattern: &str, budget: &mut u64) -> FfiResult<()> {
+    // A pattern that doesn't parse is left for tantivy-fst to report.
+    let Ok(hir) = regex_syntax::Parser::new().parse(pattern) else { return Ok(()) };
+    let size = regex_size(&hir);
+    if size > MAX_REGEX_SIZE {
+        return Err(FfiError::invalid(
+            "invalid regex: the pattern is too complex (use fewer or smaller repetitions)".to_string(),
+        ));
+    }
+    *budget = budget
+        .checked_sub(size)
+        .ok_or_else(|| FfiError::invalid("the regex patterns in the query are too complex together".to_string()))?;
+    Ok(())
+}
+
 /// Deepest nesting accepted in query text (see [`nesting_depth`]). Tantivy's query grammar recurses
 /// once per level and has no limit of its own; a stack overflow aborts the process, which no
 /// `catch_unwind` can stop. Hundreds of levels overflow a 1 MiB thread stack, so this keeps a wide
@@ -225,6 +283,11 @@ fn nesting_depth(text: &str) -> usize {
 }
 
 pub fn build(spec: &QuerySpec, index: &Index) -> FfiResult<Box<dyn Query>> {
+    build_within(spec, index, &mut { MAX_QUERY_REGEX_SIZE })
+}
+
+/// [`build`], with `regex_budget` left for the compiled size of this and any later regex clauses.
+fn build_within(spec: &QuerySpec, index: &Index, regex_budget: &mut u64) -> FfiResult<Box<dyn Query>> {
     let schema = index.schema();
     Ok(match spec {
         QuerySpec::All => Box::new(AllQuery),
@@ -281,7 +344,7 @@ pub fn build(spec: &QuerySpec, index: &Index) -> FfiResult<Box<dyn Query>> {
             let mut clauses = Vec::with_capacity(must.len() + should.len() + must_not.len() + 1);
             for (occur, specs) in [(Occur::Must, must), (Occur::Should, should), (Occur::MustNot, must_not)] {
                 for s in specs {
-                    clauses.push((occur, build(s, index)?));
+                    clauses.push((occur, build_within(s, index, regex_budget)?));
                 }
             }
             // A purely negative query means "everything except": Tantivy would match nothing.
@@ -341,12 +404,13 @@ pub fn build(spec: &QuerySpec, index: &Index) -> FfiResult<Box<dyn Query>> {
             if !factor.is_finite() {
                 return Err(FfiError::invalid(format!("boost factor must be finite, got {factor}")));
             }
-            Box::new(BoostQuery::new(build(query, index)?, *factor))
+            Box::new(BoostQuery::new(build_within(query, index, regex_budget)?, *factor))
         }
 
         QuerySpec::Regex { field, pattern } => {
             let (f, ft) = indexed_field(&schema, field)?;
             require_text(field, ft, "regex")?;
+            check_regex_size(pattern, regex_budget)?;
             Box::new(
                 RegexQuery::from_pattern(pattern, f).map_err(|e| FfiError::invalid(format!("invalid regex: {e}")))?,
             )
@@ -373,7 +437,8 @@ pub fn build(spec: &QuerySpec, index: &Index) -> FfiResult<Box<dyn Query>> {
             if !tie_breaker.is_finite() || *tie_breaker < 0.0 || *tie_breaker > 1.0 {
                 return Err(FfiError::invalid(format!("tie breaker must be between 0 and 1, got {tie_breaker}")));
             }
-            let disjuncts = queries.iter().map(|q| build(q, index)).collect::<FfiResult<Vec<_>>>()?;
+            let disjuncts =
+                queries.iter().map(|q| build_within(q, index, regex_budget)).collect::<FfiResult<Vec<_>>>()?;
             Box::new(DisjunctionMaxQuery::with_tie_breaker(disjuncts, *tie_breaker))
         }
 
@@ -381,7 +446,7 @@ pub fn build(spec: &QuerySpec, index: &Index) -> FfiResult<Box<dyn Query>> {
             if !score.is_finite() {
                 return Err(FfiError::invalid(format!("constant score must be finite, got {score}")));
             }
-            Box::new(ConstScoreQuery::new(build(query, index)?, *score))
+            Box::new(ConstScoreQuery::new(build_within(query, index, regex_budget)?, *score))
         }
 
         QuerySpec::MoreLikeThis { document, options } => {
@@ -1132,6 +1197,31 @@ mod tests {
             q = format!(r#"{{"type":"boolean","must":[{q}]}}"#);
         }
         assert_invalid(&f, &q, "recursion limit");
+    }
+
+    #[test]
+    fn regex_patterns_that_are_slow_to_compile_are_rejected() {
+        let f = books();
+        let regex = |pattern: &str| format!(r#"{{"type":"regex","field":"title","pattern":"{pattern}"}}"#);
+        // Each would take seconds to forever in tantivy-fst's compiler.
+        for pattern in
+            ["g++++++++++++++++2147483647+++++++++", "(?:a?){20000}", "(?:a?){100000}", "(?:(?:a{1000}){1000}){1000}"]
+        {
+            assert_invalid(&f, &regex(pattern), "too complex");
+        }
+        // Legitimate patterns still work.
+        for pattern in [r"\\d{4}-\\d{2}-\\d{2}", ".*mice.*"] {
+            f.count(&regex(pattern));
+        }
+        // The clauses of one query share a budget.
+        let mut budget = MAX_QUERY_REGEX_SIZE;
+        assert!(check_regex_size(r"\w+", &mut budget).is_ok());
+        assert!(check_regex_size(r"\w+", &mut budget).is_ok());
+        let e = check_regex_size(r"\w+", &mut budget).unwrap_err();
+        assert!(e.message.contains("too complex together"), "{}", e.message);
+        let clauses = vec![regex("(?:a?){1000}"); 20].join(",");
+        let e = f.query_error(&format!(r#"{{"type":"boolean","should":[{clauses}]}}"#));
+        assert_eq!(e.code, status::INVALID_ARGUMENT, "{}", e.message);
     }
 
     #[test]

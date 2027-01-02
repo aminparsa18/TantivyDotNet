@@ -11,6 +11,10 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 
 - Exception subclasses for `catch` clauses: `IndexCorruptedException` (`Corrupted`), `IndexLockedException` (`LockBusy`), `DiskFullException` (`DiskFull`) and `IncompatibleIndexException` (`IncompatibleIndex`). Each derives from `TantivyException` and keeps its `Code`, so existing `catch (TantivyException)` and `Code ==` checks work unchanged.
 
+### Security
+
+- `Query.Regex` now limits how large a pattern may compile, per pattern and for all the regex clauses of one query together, because some patterns could keep a search busy for a very long time. A pattern over the limit throws `TantivyException`. `\w+` and other patterns of ordinary size aren't affected.
+
 ## [1.0.0-rc.3] - 2026-11-29
 
 ### Added

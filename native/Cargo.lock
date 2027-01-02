@@ -999,6 +999,7 @@ name = "tantivy_dotnet"
 version = "0.1.0"
 dependencies = [
  "csbindgen",
+ "regex-syntax",
  "serde",
  "serde_json",
  "tantivy",
