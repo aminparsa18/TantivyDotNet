@@ -11,7 +11,7 @@ namespace TantivyDotNet.Tests;
 /// up. <see cref="LeakTests"/> covers whole lifecycles repeated for seconds; this covers objects
 /// that live for hours, the way a service uses them.
 /// <para>
-/// Skipped unless <c>TDN_SOAK_MINUTES</c> is set (the nightly Soak workflow runs it for hours).
+/// Skipped unless <c>TDN_SOAK_MINUTES</c> is set (the Soak workflow, run on demand, runs it for hours).
 /// <c>TDN_SOAK_REPORT</c> names a CSV file to write the samples to.
 /// </para>
 /// </summary>

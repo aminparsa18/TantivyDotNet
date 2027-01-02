@@ -1,10 +1,11 @@
 name: Stress
 
 # Runs the concurrency stress and leak tests for minutes instead of seconds (TDN_STRESS_SECONDS),
-# weekly and on demand. The regular CI runs them briefly on every push.
+# every 14 days and on demand. The regular CI runs them briefly on every push.
 on:
   schedule:
-    - cron: '41 4 * * 1'   # Mondays, 04:41 UTC
+    # Mondays, 04:41 UTC. Cron can't say "every other week": the due job skips every second one.
+    - cron: '41 4 * * 1'
   workflow_dispatch:
     inputs:
       seconds:
@@ -19,8 +20,24 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
+  due:
+    name: due
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      run: ${{ steps.week.outputs.run }}
+    steps:
+      # Scheduled runs go ahead in even weeks since 1970 (2027-01-04 is in one); manual runs always do.
+      - id: week
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || (( $(date +%s) / 604800 % 2 == 0 )); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   stress:
     name: stress (${{ matrix.os }})
+    needs: due
+    if: needs.due.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
