@@ -4,6 +4,8 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 
 ## [Unreleased]
 
+## [1.0.0-rc.4] - 2027-01-02
+
 ### Added
 
 - Cancellation: `Searcher.Search(Query, SearchOptions, CancellationToken)`, `Searcher.Search(string, SearchOptions, CancellationToken)`, `Searcher.Count(Query, CancellationToken)` and `IndexWriter.ForceMerge(int, CancellationToken)`. A canceled token makes the call throw `OperationCanceledException`. The native code checks it before each segment and each loaded hit of a search, and before each merge of a forced merge; work already started at that point finishes first. `Commit()` has no cancelable overload, because stopping a commit halfway isn't safe. The thread-safety guide has a new section on cancellation.
@@ -13,7 +15,7 @@ All notable changes to TantivyDotNet are listed here. The format follows [Keep a
 
 ### Security
 
-- `Query.Regex` now limits how large a pattern may compile, per pattern and for all the regex clauses of one query together, because some patterns could keep a search busy for a very long time. A pattern over the limit throws `TantivyException`. `\w+` and other patterns of ordinary size aren't affected.
+- `Query.Regex` now limits how large a pattern may compile, per pattern and for all the regex clauses of one query together, because some patterns could keep a search busy for a very long time. A pattern over the limit throws `TantivyException`. `\w+` and other patterns of ordinary size aren't affected. See [GHSA-jh7g-3927-9qcm](https://github.com/aminparsa18/TantivyDotNet/security/advisories/GHSA-jh7g-3927-9qcm).
 
 ## [1.0.0-rc.3] - 2026-11-29
 
@@ -118,7 +120,8 @@ First preview.
 - `SearchOptions` with snippets and highlighting, facet counts, sorting by a fast field, and Elasticsearch-style aggregations.
 - One NuGet package with native libraries for `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64`, trimming- and NativeAOT-compatible.
 
-[Unreleased]: https://github.com/aminparsa18/TantivyDotNet/compare/v1.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/aminparsa18/TantivyDotNet/compare/v1.0.0-rc.4...HEAD
+[1.0.0-rc.4]: https://github.com/aminparsa18/TantivyDotNet/compare/v1.0.0-rc.3...v1.0.0-rc.4
 [1.0.0-rc.3]: https://github.com/aminparsa18/TantivyDotNet/compare/v1.0.0-rc.2...v1.0.0-rc.3
 [1.0.0-rc.2]: https://github.com/aminparsa18/TantivyDotNet/compare/v1.0.0-rc.1...v1.0.0-rc.2
 [1.0.0-rc.1]: https://github.com/aminparsa18/TantivyDotNet/compare/v0.4.0-preview.1...v1.0.0-rc.1
