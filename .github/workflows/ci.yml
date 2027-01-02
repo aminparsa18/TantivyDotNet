@@ -71,7 +71,7 @@ jobs:
       - name: Rust toolchain
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-deny@0.22.0,cargo-about@0.9.3
 
@@ -103,7 +103,7 @@ jobs:
           workspaces: native
           key: coverage
 
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: cargo-llvm-cov
 
@@ -344,9 +344,9 @@ jobs:
 
       - name: Test (net10.0, net11.0)
         env:
-          # DiskFullTests fill a small tmpfs (Linux, via sudo) or disk image (macOS); fail rather
-          # than skip if it can't be created. Windows has no such volume: they're skipped there.
-          TDN_REQUIRE_SMALL_VOLUME: ${{ runner.os != 'Windows' && '1' || '' }}
+          # DiskFullTests fill a small tmpfs (Linux, via sudo), disk image (macOS) or VHD (Windows,
+          # via diskpart; the runner is admin); fail rather than skip if it can't be created.
+          TDN_REQUIRE_SMALL_VOLUME: '1'
         run: |
           # PACKAGE_PROPS holds several arguments: word splitting is intended.
           # shellcheck disable=SC2086

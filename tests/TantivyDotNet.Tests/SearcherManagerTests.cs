@@ -154,7 +154,7 @@ public class SearcherManagerTests
     }
 
     [Fact]
-    public void Concurrent_acquires_during_commits_and_refreshes()
+    public async Task Concurrent_acquires_during_commits_and_refreshes()
     {
         using var index = Books.InRam();
         using var manager = index.CreateSearcherManager(new SearcherManagerOptions { RefreshOnCommit = true });
@@ -177,7 +177,7 @@ public class SearcherManagerTests
         }
         manager.Refresh();
         stop.Cancel();
-        Task.WaitAll(readers);
+        await Task.WhenAll(readers);
         Assert.Equal(34, Count(manager));
     }
 }

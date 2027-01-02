@@ -22,7 +22,6 @@ Decide whether to do this, or keep it documented. If it's kept documented, consi
 
 ## Production reliability
 
-- **Real full-disk test on Windows.** `DiskFullTests` uses a disk image on macOS and a tmpfs on Linux, and is skipped on Windows. There, full-disk handling is covered only by the injected errors in the Rust tests (`committing.rs`). A VHD created with `diskpart` on the CI runner, which runs as admin, would close the gap.
 - **Upstream Tantivy issue: I/O errors turned into text.** Tantivy 0.27's segment plugins (`store/plugin.rs`, `inverted_index_plugin.rs`, `fastfield/plugin.rs`) wrap I/O errors as `InternalError(e.to_string())`, which loses the error kind. `ffi.rs` recognizes a full disk by comparing the text with the OS's own messages. A fix upstream would let that matching go.
 
 ## Make the .NET API feel native
